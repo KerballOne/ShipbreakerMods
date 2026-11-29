@@ -59,6 +59,7 @@ Each injector pushes on the core from its side. With all eight connected the pus
 - **Disconnecting an injector.** Pull its handle, or cut the purple pipe that runs from it up to the reactor's lid (freeze the pipe first, as with any pipe). Either one switches it off. With all eight disconnected, the plasma fades out.
 - **Pulling the reactor** while the plasma still burns detonates the core: the reactor's own explosion, at twice its reach.
 - **Hazards.** The plasma is radioactive within a few meters, and touching it sets you on fire. Holding the reactor, an injector or its pipe, you hear the core through your suit; a controller rumbles with each beat.
+- **Sounds.** Near the core you hear it hum, thump at the peak of every beat (when it is brightest and the handle lights step), and spin down like a generator when the last injector is off.
 
 ## Flight control
 
@@ -77,17 +78,27 @@ Sit in any command chair on the ship (near it, press Interact) and you are at th
 
 **Weapons** (pick them on the weapon wheel; they fire with the left mouse button / RT; holding the right mouse button / View to look around never fires):
 
-- **PDC** (point defense cannons): the mouse / right stick moves a red reticle and the ship holds its attitude. Each of the six turrets turns its truss, body and barrel onto the point under the reticle, but only while it can see it. A square per turret sits around the reticle where the turret is on the ship (dorsal above, ventral below, port left, starboard right): bright when on target, dimmer while turning, faint when it can't see the point. Hold to fire tracers: rounds carry the ship's speed, spark where they hit, and heat what they hit.
+- **PDC** (point defense cannons): the mouse / right stick moves a red reticle and the ship holds its attitude. Each of the six turrets turns its truss, body and barrel onto the point under the reticle, but only while it can see it. A square per turret sits around the reticle where the turret is on the ship (dorsal above, ventral below, port left, starboard right): bright when on target, dimmer while turning, faint when it can't see the point. Hold to fire tracers: rounds carry the ship's speed, spark where they hit, and heat what they hit. A cannon heats up as it fires: after 4 seconds without a break its square flashes, and at 6 seconds it overheats (fast flashing) and is out for 6 seconds. Let go while it flashes and it needs 2 seconds to cool; shorter bursts cost nothing.
 - **TORP** (torpedoes): both tube doors open when selected. A purple box cursor, with two rows of segments for the torpedoes left in the top and bottom tubes. Each press launches one, locked on the point under the cursor, from the tube on the target's side: it eases out on its thrusters, burns clear, turns, lights its blue drive and flies there (round the ship when the target is behind it), then explodes the way the game's own explosives do. The torpedo last in that tube's tray disappears; when the tray is empty, the one in the tube goes.
 - **RAIL** (rail gun): the flight controls stay; a blue sight marks what the nose points at. Hold to charge (CHARGING), and when FIRE flashes, let go: the rail gate's flash at the muzzle, then its beam along the nose. The slug goes through up to four parts; each shot pushes the ship back a little. It reloads in five seconds (RELOADING), then shows READY.
 
 **Ammunition.** Every weapon fires only while the ship still has what feeds it:
 
-- **PDC:** each cannon has its own three ammo crates of 2,400 rounds (six minutes of fire); the crates empty in turn. It fires only while every belt, feed and receiver piece of its mount is on board. The squares are colored by rounds left: green over 50 %, yellow 20-50 %, red under 20 %, gray when empty; a gray square with a red X is a cannon that is cut off or missing its feed. **AMMO** under the reticle and the wheel's PDC slice show the total.
-- **Rail gun:** 20 slugs, all in its loader crate, which feeds the breech directly. It fires only while the crate and every rail gun piece (barrels, breech, housing, muzzle, base plate) are on board; otherwise it shows OFFLINE, and NO SLUGS when empty. **AMMO** under its status.
+- **PDC:** each cannon has its own three ammo crates of 2,400 rounds (six minutes of fire); the crates empty in turn. It fires only while every belt, feed and receiver piece of its mount is on board. The squares are colored by rounds left: green over 50 %, yellow 20-50 %, red under 20 %, gray when empty; a gray square with a red X is a cannon that is cut off or missing its feed. The wheel's PDC slice shows the total.
+- **Rail gun:** 20 slugs, all in its loader crate, which feeds the breech directly. It fires only while the crate and every rail gun piece (barrels, breech, housing, muzzle, base plate) are on board; otherwise it shows OFFLINE, and NO SLUGS when empty.
 - **Torpedoes:** the ones still in the tubes and their trays.
 
+The selected weapon's count sits under its name on the HUD: green over half, orange from a fifth, red below.
+
 "On board" means still part of the ship's main structure: a piece cut loose or salvaged no longer counts. Ammunition is full again at the next level load.
+
+**Sounds.** The weapons are heard through the hull, in vacuum too, from the game's own recordings:
+
+- **PDC:** the cannons' motors while the trigger is held, a burst and a thump per round while rounds leave, and a dry click when every crate is empty.
+- **Torpedo:** the tube cycling as it leaves. Its blast is silent: it is far off, in vacuum, so the game's explosion sound, its warning beeps and Control's announcement are held back for a few seconds after each detonation.
+- **Rail gun:** the rail gate's warm-up while it charges, a blast and an arc at the shot, the capacitors winding down, the next slug going in, a tick when it is ready, and a beep when you pull the trigger with no slugs.
+
+Every sound is a setting in **[Sounds]**, so you can swap any of them for another of the game's sounds.
 
 All of it is tunable in **[Weapons]** of the settings file (rates, ranges, damage, slugs, sizes and speeds of the effects).
 
@@ -98,7 +109,17 @@ All of it is tunable in **[Weapons]** of the settings file (rates, ranges, damag
 - A wrecked crate, a piece of the frame or the stripped ship may spill collectibles: credit drives (most often), data drives, the bunny, truck parts, repair kits, oxygen and thruster fuel, copies of the ones on your ship. They drift out slowly and are picked up the game's way.
 - From the pilot's seat, and on foot with the scanner on its Objects screen, a green hexagon marks the spilled loot with its distance; a number inside counts how many are close together.
 
+The Polaris and the ships at the village can be shot apart too. On the Polaris only the area you hit is carved out and the rest flies on; its debris and loot leave at its speed. A village ship stops dead when first hit; pieces that cannot be cut drift off and can be shot apart again. All of them spill loot.
+
 The stations are back at the next level load. Tunable in **[Stations]**.
+
+**A working ship.** The ship flies only with what it had when it spawned (`[Flight] RequireWorkingShip`, on by default):
+
+- **No power** (its generators, or the reactor's electricity on ships without them): nothing works.
+- **Reactor out** (missing, melting down, shut down, or cut from its coolant or fuel): no main drive; the RCS still works.
+- **Lost thrusters, drive mounts or RCS blocks** each take their share of thrust with them.
+
+A red line on the HUD says what is out. So fly first and salvage after: shutting the reactor down ends the main drive.
 
 **The HUD** shows the drive and thruster gauges, the speed, a prograde / retrograde bubble, the turn rate, the acceleration in m/s² and g, and the flip and burn's progress. In the outside views a thin hexagon marks the work bay, with its distance; off screen it sits on the edge with an arrow.
 
@@ -173,6 +194,7 @@ Saving the file while the game is running applies the change within a second.
 - **ModeBalance**, **ModeMemorize**, **ModeResonance** (all true): the shutdown modes a ship may pick from. **ResonanceOffset** (0.5): how far off the beat the other injectors' lights tick, in beats; smaller is harder. **ResonanceSpread** (0.12): how much the others' offsets differ. **ResonanceRingHint** (false): the screen rings the injector to release next.
 - **Terminals** (empty), **ScreenDorsal** (+Z), **ScreenBrightness** (4), **ScreenPosition**, **ScreenRotation**, **ScreenSize** (for placing the screen): which nav terminals show the shutdown screen (their numbers from the log; empty: any two of the four on the engineering deck, at random per ship), which of the ship's axes is dorsal on the diagram, and how bright the screen is.
 - **Haptics** (true): a controller rumbles with each pulse while you are near the core.
+- **Sounds** (true): the core's hum, warning beep, pulse and shutdown sounds. **PulseSound**, **ShutdownSound**: the recordings played at each pulse's peak and when the last injector is off (same form as **[Sounds]**; empty = silent). **PulseSoundLead** (0): seconds the pulse sound starts before the core's peak; raise it if the sound trails the light. **SoundParameters** (`Velocity=100`): game sound parameters set on the reactor's sound source.
 - **ShipDamage** (100): how hard the core hits the ship, in percent. At 100 the donut flare destroys the injectors, and the core detonates with twice the reactor's reach (200: four times). 0: the donut destroys nothing, nothing melts down and the core goes out without a blast.
 - **Escalation** (true), **EscalateSeconds** (45): plasma left off balance goes up a level by itself every EscalateSeconds.
 - **Meltdown** (true), **MeltdownAt** (2.4), **MeltdownSeconds** (5): level 3 starts at MeltdownAt; held that long, the donut flare comes, and with Meltdown on the game's meltdown follows.
@@ -188,6 +210,16 @@ Saving the file while the game is running applies the change within a second.
 - **ParkingSphere** (30): out of the seat, the ship parks no farther than this many km from the bay; 0 = always where it is.
 - **OutsideViewFog** (false): the game's fog in the outside and nose views; through the bay it darkens the whole view.
 - **FreeJacks** (true), **LightJackMass** (20): the bay's light jacks are let go, with this weight in tonnes, when the ship first moves. The Master Jack (the Hab) always stays put.
+- **RequireWorkingShip** (true): the ship flies only with what it had when it spawned: no power, nothing works; reactor out, no main drive; each lost thruster, drive mount or RCS block takes its share. Off: every ship flies whatever its state.
+
+**[Weapons]** (the main ones; the rest are explained in the settings file)
+- **PdcWarnSeconds** (4), **PdcOverheatSeconds** (6), **PdcOverheatCooldown** (6), **PdcCooldown** (2): a PDC's square flashes after this long firing without a break, it overheats at this long (0 = never) and is out this long; stopped while flashing, it cools this long.
+
+**[Sounds]**
+- **WeaponSounds** (true), **WeaponVolume** (1): the weapon sounds, and how loud.
+- **PdcShot**, **PdcBurst**, **PdcMotor**, **PdcEmpty**, **TorpedoEject**, **RailGunCharge**, **RailGunFire**, **RailGunReload**, **RailGunLoad**, **RailGunReady**, **RailGunNoSlugs**: the sound for each moment. Each is a list, separated by commas, of game sound event names, or of single recordings written `name:number` (add `:seconds` to cut one off, or to repeat it in the settings that run for as long as something lasts). Empty = silent.
+- **Parameters**: game sound parameters set on the weapons' sound source (`name=value`). Some recordings are silent unless the parameter that drives their volume is up.
+- **TorpedoQuiet** (true), **TorpedoQuietSeconds** (4), **TorpedoQuietRadius** (150), **TorpedoQuietEvents**: after a torpedo's blast, drop the game's sounds from around it for this long, the named game sound events wherever they play, and Control's announcement.
 
 **[Space]**
 - **ExtendedLimits** (true): room to fly: nothing is destroyed for straying from the work area while the ship is under way, the pilot has no speed cap, and (without the NewtonianPhysics mod) the player's work-area warning is lifted and the background is kept right far from the bay.
@@ -203,6 +235,7 @@ Saving the file while the game is running applies the change within a second.
 
 **[Stations]**
 - **Destructible** (default true): the small salvage stations around the work bay can be shot apart.
+- **ExtraTargets** (the Polaris and the village ships): more scene objects that can be shot apart the same way, as scene paths separated by commas.
 - **Health** (200), **PdcDamage** (2), **TorpedoDamage** (300), **TorpedoRadius** (40): how much a 50 m piece takes, and what each weapon does to it.
 - **Loot** (true), **LootChance** (0.5), **LootMax** (3): wrecks spill collectibles, how often, and at most how many.
 - **LootCopies** (true): spilled loot is copied from the collectibles on your ship (no limit). Off: your ship's own loose collectibles are moved out instead, each once.

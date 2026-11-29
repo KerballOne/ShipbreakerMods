@@ -1,6 +1,6 @@
 [center][size=6][b]TheExpanse[/b][/size]
 [size=4]Companion mod for the MCRN Corvette ships[/size]
-[size=3]A mod for Hardspace: Shipbreaker · v0.8.1[/size][/center]
+[size=3]A mod for Hardspace: Shipbreaker · v0.8.2[/size][/center]
 
 [line]
 
@@ -50,6 +50,7 @@ A wrong injector flashes the core red and raises the level; take the right one n
 [list]
 [*]The plasma is radioactive up close, and touching it sets you on fire.
 [*]Hold an injector, its pipe or its handle panel to hear the core through your suit; a controller rumbles with every beat.
+[*]Near the core you hear it thump at the peak of every beat, and spin down like a generator when the last injector is off.
 [*]Pull the reactor out while the core plasma still burns and it explodes in the chamber. BIG BADA BOOM!
 [*]Everything can be switched off or eased in the options menu, EXPANSE tab: no meltdown, no damage to you or the ship, which modes appear, and how fast it escalates.
 [/list]
@@ -72,7 +73,7 @@ Sit in any command chair (press Interact near it) and you are at the controls. T
 
 [size=4][b]Weapons[/b][/size] (fire with the left mouse button / RT)
 [list]
-[*][b]PDC:[/b] aim with the mouse / right stick. Six turrets track the reticle when they can see it and fire tracers that spark and heat what they hit. A square per turret sits around the reticle where it is on the ship, bright when on target.
+[*][b]PDC:[/b] aim with the mouse / right stick. Six turrets track the reticle when they can see it and fire tracers that spark and heat what they hit. A square per turret sits around the reticle where it is on the ship, bright when on target. Cannons overheat: a square flashes after 4 seconds of fire, and at 6 seconds that cannon is out for 6 seconds. Fire in bursts.
 [*][b]TORP:[/b] the tube doors open. Each press launches a torpedo locked on the target from the tube on its side: it eases out, turns, lights its blue drive and explodes on arrival. Two rows on the cursor count what is left.
 [*][b]RAIL:[/b] fly as normal; hold to charge, let go when FIRE flashes, and the rail gate's flash and beam fire along the nose. The slug goes through several parts and the ship kicks back.
 [/list]
@@ -83,7 +84,17 @@ Sit in any command chair (press Interact near it) and you are at the controls. T
 [*][b]Rail gun:[/b] 20 slugs in its loader crate; it needs the crate and every rail gun piece.
 [*][b]Torpedoes:[/b] the ones still in the tubes and trays.
 [*]Cut a piece loose and it no longer counts. Ammunition is full again at the next level load.
+[*]The selected weapon's count sits under its name: green, orange, then red.
 [/list]
+
+[size=4][b]Weapon sounds[/b][/size]
+The weapons are heard through the hull, in vacuum too, all from the game's own recordings:
+[list]
+[*][b]PDC:[/b] motors while the trigger is held, a burst and a thump per round, and a dry click when the crates are empty.
+[*][b]Torpedo:[/b] the tube cycling as it leaves. Its blast is silent: it is far off, in vacuum, so the game's explosion sound, warning beeps and Control's announcement are held back.
+[*][b]Rail gun:[/b] the rail gate's warm-up while it charges, a blast and an arc at the shot, the wind-down, the next slug going in, and a tick when it is ready.
+[/list]
+Every sound is a setting in [b][Sounds][/b] of the settings file, so any of them can be swapped for another of the game's sounds.
 
 [size=4][b]Shoot up the salvage stations[/b][/size]
 The small 3D salvage bays around the work bay can be shot apart with all three weapons:
@@ -91,7 +102,17 @@ The small 3D salvage bays around the work bay can be shot apart with all three w
 [*]Crates, barges, jacks and the stripped ship shatter with the game's own cutter and drift away; the bay's frame stays standing with pieces broken out of it.
 [*]Wrecks may spill collectibles: credit drives (most often), data drives, the bunny, truck parts, repair kits, oxygen and thruster fuel.
 [*]From the seat, and with the scanner on its Objects screen, green hexagons mark the loot with its distance and how many are together.
+[*]The Polaris and the ships at the village can be shot apart too, and spill loot. The Polaris flies on with a piece carved out; a village ship stops dead when first hit.
 [/list]
+
+[size=4][b]Keep the ship working[/b][/size]
+The ship flies only with what it had when it spawned:
+[list]
+[*][b]No power:[/b] nothing works.
+[*][b]Reactor out[/b] (shut down, melting down, or cut from its coolant or fuel): no main drive; the RCS still works.
+[*][b]Lost thrusters, drive mounts or RCS blocks[/b] take their share of thrust with them.
+[/list]
+A red line on the HUD says what is out. So fly first and salvage after. Switch it off with [b]RequireWorkingShip[/b] in the settings file.
 
 [size=4][b]In flight[/b][/size]
 [list]

@@ -2,6 +2,19 @@ Changelog for the TheExpanse page on NexusMods. One block per version: the first
 enter, the lines under it are the changelog lines.
 
 
+0.8.2
+Weapon sounds from the game's own recordings, heard through the hull: PDC motors, bursts and a dry click when empty; the torpedo tube cycling; the rail gun's warm-up, shot, wind-down, reload and ready tick.
+A torpedo's blast is silent: the game's explosion sound, warning beeps and Control's announcement are held back, as it is far off in vacuum.
+Every weapon sound is a setting in [Sounds] and can be swapped for another of the game's sounds.
+The reactor core thumps at the peak of every beat and spins down like a generator when the last injector is off.
+PDCs overheat: a square flashes after 4 seconds of fire, and at 6 seconds that cannon is out for 6 seconds.
+The Polaris and the ships at the village can be shot apart and spill loot.
+The ship flies only with what it had when it spawned: no power, nothing works; reactor out, no main drive; lost thrusters and RCS blocks take their share. A red HUD line says what is out. RequireWorkingShip turns it off.
+The selected weapon's ammo count sits under its name, colored green, orange or red.
+The fore PDC trusses turn about their real axis.
+Loot markers are half as opaque.
+Quick sit (F4, off by default) works every time on foot.
+
 0.8.1
 Ammunition: each PDC has three crates of 2,400 rounds and needs its belts, feeds and receivers on board; the rail gun has 20 slugs in its loader crate and needs all its parts.
 PDC squares sit around the reticle where each turret is on the ship, colored by rounds left; a red X marks a cut-off turret. AMMO counts under the reticles and on the wheel.
