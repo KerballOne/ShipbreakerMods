@@ -388,7 +388,7 @@ namespace TheExpanse
             {
                 case Phase.Opening:     // in the tube, riding the ship, while the door opens
                     Ride(t, 0f);
-                    if (tube.Open >= 0.98f) Next(t, Phase.Eject);
+                    if (tube.Open >= 0.98f) { Next(t, Phase.Eject); WeaponSounds.TorpedoEject(); }
                     return false;
                 case Phase.Eject:       // eased out of the tube on its thrusters, still riding the ship
                 {
@@ -533,6 +533,7 @@ namespace TheExpanse
         {
             float scale = Mathf.Max(0.1f, Plugin.WeaponsTorpedoBlast.Value);
             bool real = false;
+            WeaponSounds.TorpedoBlast(at);
             var world = World.DefaultGameObjectInjectionWorld;
             if (t.Warhead.HasValue && world != null)
             {

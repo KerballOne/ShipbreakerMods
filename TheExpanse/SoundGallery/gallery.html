@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shipbreaker sound gallery: weapons</title>
+<style>
+  :root {
+    --bg: #14171a; --panel: #1c2126; --line: #2c343c; --text: #dfe5ea; --dim: #8b98a5;
+    --accent: #f2b233; --pdc: #f2b233; --torp: #b987ff; --rail: #58b7ff; --ok: #5fd08a; --bad: #e0685f;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f4f5f6; --panel: #fff; --line: #d5dadf; --text: #1b2228; --dim: #5d6975;
+            --accent: #a86a00; --pdc: #a86a00; --torp: #6a3fc0; --rail: #1668b3; --ok: #1d8a4b; --bad: #b3362d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: 12px 20px 10px; }
+  h1 { font-size: 17px; margin: 0 0 8px; font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  input[type=search] { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; width: 260px; }
+  .spacer { flex: 1; }
+  #now { color: var(--dim); font-size: 12.5px; min-height: 18px; margin-top: 7px; font-variant-numeric: tabular-nums; }
+  #now b { color: var(--text); font-weight: 600; }
+  main { padding: 14px 20px 80px; max-width: 1280px; margin: 0 auto; }
+  .hint { color: var(--dim); margin: 0 0 14px; max-width: 86ch; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 11px 14px 10px; margin-bottom: 10px; }
+  .card.picked { border-left: 3px solid var(--accent); padding-left: 12px; }
+  .top { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }
+  .name { font: 600 14px ui-monospace, Consolas, monospace; cursor: pointer; overflow-wrap: anywhere; }
+  .name:hover { color: var(--accent); }
+  .meta { color: var(--dim); font-size: 12.5px; }
+  .note { margin: 3px 0 7px; }
+  .slots { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 8px; }
+  .slot { font-size: 12px; padding: 2px 8px; border-radius: 999px; color: var(--dim); }
+  .slot::before { content: "+ "; }
+  .slot.on { color: var(--bg); font-weight: 600; }
+  .slot.on::before { content: "\2713  "; }
+  .slot.on[data-g=PDC] { background: var(--pdc); border-color: var(--pdc); }
+  .slot.on[data-g=Torpedo] { background: var(--torp); border-color: var(--torp); }
+  .slot.on[data-g="Rail gun"] { background: var(--rail); border-color: var(--rail); }
+  .files { display: flex; flex-wrap: wrap; gap: 5px; }
+  .file { font: 12px ui-monospace, Consolas, monospace; padding: 3px 8px; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+  .pickfile { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; border: 1px solid transparent; border-radius: 6px; padding: 1px 3px 1px 5px; }
+  .pickfile.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .pickfile input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .file.cfg { color: var(--dim); padding: 3px 6px; font-size: 11px; }
+  .file.playing { border-color: var(--ok); color: var(--ok); }
+  .file.missing { border-color: var(--bad); color: var(--bad); }
+  .more { font-size: 12px; color: var(--dim); }
+  textarea.memo { width: 100%; margin-top: 8px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; resize: vertical; min-height: 30px; }
+  #picks { white-space: pre-wrap; font: 13px ui-monospace, Consolas, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .empty { color: var(--dim); padding: 30px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Shipbreaker sound gallery: weapons</h1>
+  <div class="bar">
+    <span id="tabs"></span>
+    <input type="search" id="q" placeholder="Search event or file name">
+    <span class="spacer"></span>
+    <label class="meta">Volume <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7"></label>
+    <button id="stop">Stop</button>
+    <button id="copy">Copy my picks</button>
+  </div>
+  <div id="now"></div>
+</header>
+<main>
+  <p class="hint" id="hint"></p>
+  <div id="list"></div>
+</main>
+<script src="data.js"></script>
+<script>
+const SLOTS = {
+  'PDC': ['fire', 'motor loop', 'cease fire', 'hit', 'empty'],
+  'Torpedo': ['door open', 'door close', 'load', 'eject', 'drive', 'blast'],
+  'Rail gun': ['charge', 'full charge', 'fire', 'reload', 'ready', 'no slugs'],
+};
+const TABS = ['PDC', 'Torpedo', 'Rail gun', 'All sounds', 'My picks'];
+const HINTS = {
+  'PDC': 'Suggestions for the point defense cannons. The mod fires 20 rounds a second per turret, so a one-shot needs to be short and have several variations, or use a loop for the whole burst.',
+  'Torpedo': 'Suggestions for the tube doors, the torpedo coming off the tray, the cold-gas eject, the drive lighting and the blast.',
+  'Rail gun': 'Suggestions for the 1 s charge, holding at full charge, the shot, and the 5 s reload.',
+  'All sounds': 'Every sound event in the game except speech, music and story scenes. Use the search box.',
+  'My picks': '',
+};
+const BASE_HINT = ' Each button is one recorded layer or variation of the event. In the game the mod plays the event by name, and the game picks or mixes its layers, so an event with many layers sounds fuller in game than any one button here. Click an event name to copy it.';
+
+let tab = localStorage.getItem('sfx.tab') || 'PDC';
+let picks = JSON.parse(localStorage.getItem('sfx.picks') || '{}');    // event -> { slots: ["PDC: fire"], memo: "" }
+const byName = Object.fromEntries(EVENTS.map(e => [e.n, e]));
+const audio = new Audio();
+let playingButton = null;
+const $ = id => document.getElementById(id);
+
+function save() { localStorage.setItem('sfx.picks', JSON.stringify(picks)); }
+function pick(name) {
+  const p = picks[name] || (picks[name] = { slots: [], memo: '', files: [] });
+  if (!p.files) p.files = [];
+  return p;
+}
+function isPicked(name) { const p = picks[name]; return !!p && (p.slots.length > 0 || p.memo.trim() !== '' || (p.files || []).length > 0); }
+function fileNames(name) {
+  const e = byName[name], p = picks[name];
+  if (!e || !p || !p.files || !p.files.length) return '';
+  return e.f.filter(f => p.files.includes(f[0])).map(f => '\n      file: ' + f[1]).join('');
+}
+
+function play(id, label, button) {
+  if (playingButton) playingButton.classList.remove('playing');
+  audio.src = 'audio/' + id + '.ogg';
+  audio.volume = +$('vol').value;
+  playingButton = button;
+  button.classList.remove('missing');
+  audio.play().then(() => { button.classList.add('playing'); })
+       .catch(() => { button.classList.add('missing'); $('now').textContent = 'audio/' + id + '.ogg is not there yet: run convert.py first.'; });
+  $('now').innerHTML = 'Playing <b></b>'; $('now').querySelector('b').textContent = label;
+}
+audio.addEventListener('loadedmetadata', () => {
+  if (isFinite(audio.duration)) $('now').innerHTML += ' &middot; ' + audio.duration.toFixed(2) + ' s';
+});
+audio.addEventListener('ended', () => { if (playingButton) playingButton.classList.remove('playing'); });
+$('stop').onclick = () => { audio.pause(); if (playingButton) playingButton.classList.remove('playing'); };
+$('vol').oninput = () => { audio.volume = +$('vol').value; };
+
+function card(e, note, group) {
+  const c = document.createElement('div');
+  c.className = 'card' + (isPicked(e.n) ? ' picked' : '');
+  const top = document.createElement('div'); top.className = 'top';
+  const name = document.createElement('span'); name.className = 'name'; name.textContent = e.n; name.title = 'Copy the event name';
+  name.onclick = () => { navigator.clipboard.writeText(e.n); $('now').textContent = 'Copied ' + e.n; };
+  const meta = document.createElement('span'); meta.className = 'meta';
+  meta.textContent = (e.loop ? 'loop (plays until stopped)' : 'one-shot' + (e.max ? ', up to ' + e.max.toFixed(1) + ' s' : '')) +
+                     ' · ' + e.f.length + (e.f.length === 1 ? ' file' : ' files');
+  top.append(name, meta); c.append(top);
+  if (note) { const n = document.createElement('div'); n.className = 'note'; n.textContent = note; c.append(n); }
+
+  const slots = document.createElement('div'); slots.className = 'slots';
+  const groups = group ? [group] : Object.keys(SLOTS);
+  for (const g of groups) for (const s of SLOTS[g]) {
+    const key = g + ': ' + s;
+    const b = document.createElement('button'); b.className = 'slot' + (pick(e.n).slots.includes(key) ? ' on' : '');
+    b.dataset.g = g; b.textContent = (group ? '' : g + ' ') + s;
+    b.onclick = () => {
+      const p = pick(e.n); const i = p.slots.indexOf(key);
+      if (i >= 0) p.slots.splice(i, 1); else p.slots.push(key);
+      b.classList.toggle('on'); c.classList.toggle('picked', isPicked(e.n)); save();
+    };
+    slots.append(b);
+  }
+  c.append(slots);
+
+  const files = document.createElement('div'); files.className = 'files';
+  const LIMIT = 24;
+  const add = f => {
+    const b = document.createElement('button'); b.className = 'file'; b.textContent = '▶ ' + f[1]; b.title = f[2] + ' bank, id ' + f[0];
+    b.onclick = () => play(f[0], f[1], b);
+    const box = document.createElement('input'); box.type = 'checkbox'; box.title = 'Pick this file';
+    box.checked = pick(e.n).files.includes(f[0]);
+    const wrap = document.createElement('span'); wrap.className = 'pickfile' + (box.checked ? ' on' : '');
+    box.onchange = () => {
+      const p = pick(e.n); const i = p.files.indexOf(f[0]);
+      if (box.checked && i < 0) p.files.push(f[0]);
+      if (!box.checked && i >= 0) p.files.splice(i, 1);
+      wrap.classList.toggle('on', box.checked); c.classList.toggle('picked', isPicked(e.n)); save();
+    };
+    wrap.append(box, b);
+    if (f[3]) {
+      const cfg = document.createElement('button'); cfg.className = 'file cfg'; cfg.textContent = 'cfg';
+      const token = f[1] + ':' + f[3];
+      cfg.title = 'Copy "' + token + '" for a [Sounds] setting in the mod\'s cfg';
+      cfg.onclick = () => { navigator.clipboard.writeText(token); $('now').textContent = 'Copied ' + token + ' (paste it into a [Sounds] setting; add :seconds to cut it off or repeat it)'; };
+      wrap.append(cfg);
+    }
+    files.append(wrap);
+  };
+  e.f.slice(0, LIMIT).forEach(add);
+  if (e.f.length > LIMIT) {
+    const more = document.createElement('button'); more.className = 'more'; more.textContent = 'Show ' + (e.f.length - LIMIT) + ' more';
+    more.onclick = () => { more.remove(); e.f.slice(LIMIT).forEach(add); };
+    files.append(more);
+  }
+  c.append(files);
+
+  const memo = document.createElement('textarea'); memo.className = 'memo'; memo.rows = 1;
+  memo.placeholder = 'Note for this sound (which file you liked, what for)'; memo.value = pick(e.n).memo;
+  memo.oninput = () => { pick(e.n).memo = memo.value; c.classList.toggle('picked', isPicked(e.n)); save(); };
+  c.append(memo);
+  if (!isPicked(e.n)) delete picks[e.n];
+  return c;
+}
+
+function picksText() {
+  const lines = [];
+  for (const g of Object.keys(SLOTS)) for (const s of SLOTS[g]) {
+    const key = g + ': ' + s;
+    const names = Object.keys(picks).filter(n => picks[n].slots.includes(key));
+    if (names.length) lines.push(key + '\n' + names.map(n => '  ' + n + (picks[n].memo.trim() ? '   (' + picks[n].memo.trim() + ')' : '') + fileNames(n)).join('\n'));
+  }
+  const loose = Object.keys(picks).filter(n => picks[n].slots.length === 0 && isPicked(n));
+  if (loose.length) lines.push('No use chosen\n' + loose.map(n => '  ' + n + (picks[n].memo.trim() ? '   (' + picks[n].memo.trim() + ')' : '') + fileNames(n)).join('\n'));
+  return lines.join('\n\n');
+}
+
+function render() {
+  const list = $('list'); list.textContent = '';
+  const q = $('q').value.trim().toLowerCase();
+  $('hint').textContent = (HINTS[tab] || '') + (tab === 'My picks' ? '' : BASE_HINT);
+  [...$('tabs').children].forEach(b => b.classList.toggle('on', b.textContent.startsWith(tab)));
+  const match = e => !q || e.n.toLowerCase().includes(q) || e.f.some(f => f[1].toLowerCase().includes(q));
+  let shown = [];
+  if (CURATED[tab]) shown = Object.keys(CURATED[tab]).map(n => [byName[n], CURATED[tab][n], tab]).filter(x => match(x[0]));
+  else if (tab === 'All sounds') shown = EVENTS.filter(match).map(e => [e, '', null]);
+  else {
+    const text = picksText();
+    if (text) { const pre = document.createElement('div'); pre.id = 'picks'; pre.textContent = text; list.append(pre); list.append(document.createElement('br')); }
+    shown = Object.keys(picks).filter(isPicked).map(n => [byName[n], '', null]).filter(x => x[0] && match(x[0]));
+  }
+  if (!shown.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = tab === 'My picks' ? 'Nothing picked yet. Tag a sound with one of the grey chips under its name.' : 'No sound matches.'; list.append(d); }
+  for (const [e, note, group] of shown) list.append(card(e, note, group));
+}
+
+for (const t of TABS) {
+  const b = document.createElement('button');
+  b.textContent = t + (CURATED[t] ? ' (' + Object.keys(CURATED[t]).length + ')' : t === 'All sounds' ? ' (' + EVENTS.length + ')' : '');
+  b.onclick = () => { tab = t; localStorage.setItem('sfx.tab', t); render(); window.scrollTo(0, 0); };
+  $('tabs').append(b, ' ');
+}
+$('q').oninput = render;
+$('copy').onclick = () => {
+  const text = picksText();
+  navigator.clipboard.writeText(text || '(nothing picked)');
+  $('now').textContent = text ? 'Picks copied: paste them into the chat.' : 'Nothing picked yet.';
+};
+render();
+</script>
+</body>
+</html>

@@ -78,6 +78,7 @@ namespace TheExpanse
             PdcFire.Reset();
             RailGun.Reset();
             Torpedo.Reset();
+            WeaponSounds.Reset();
         }
 
         // Every frame while seated (from FlightSeat.Tick, before the flight controls are read).
@@ -119,6 +120,7 @@ namespace TheExpanse
             PdcFire.Frame();
             RailGun.Frame();
             Torpedo.Frame();
+            WeaponSounds.Frame();
         }
     }
 }

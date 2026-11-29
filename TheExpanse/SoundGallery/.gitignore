@@ -1,0 +1,9 @@
+# the game's own sounds: never in the repo
+wem/
+audio/
+# made again by index.py, events.py, extract.py and make_data.py
+index.json
+events.json
+nodes.json
+needed.json
+wem_info.json
