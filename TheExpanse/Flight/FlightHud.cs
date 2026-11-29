@@ -674,8 +674,8 @@ namespace TheExpanse
             sRailText = Text("RailState", sRail, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -18f),
                              new Vector2(300f, 26f), 18f, TextAlignmentOptions.Top, RailColor);
             sRailText.fontStyle = FontStyles.Bold;
-            sRailCount = Text("RailCount", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 34f),
-                              new Vector2(300f, 22f), 14.4f, TextAlignmentOptions.Bottom, RailColor);   // half the weapon name
+            sRailCount = Text("RailCount", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 30f),
+                              new Vector2(300f, 28f), 21.6f, TextAlignmentOptions.Bottom, RailColor);   // 75% of the weapon name
             sRailCount.fontStyle = FontStyles.Bold;
             // the torpedoes' cursor: a purple box with bright corners and a dot; under it a bar per tube, then the range
             sTorp = Marker(sReadout, "torpsight", 50f, TorpColor, Vector2.zero);
@@ -692,8 +692,8 @@ namespace TheExpanse
             sAim = Marker(sReadout, "reticle", 44f, WeaponColor, Vector2.zero);
             sAimText = Text("AimRange", sAim, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -26f),
                             new Vector2(300f, 26f), 18f, TextAlignmentOptions.Top, WeaponColor);
-            sPdcAmmo = Text("PdcAmmo", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 34f),
-                            new Vector2(300f, 22f), 14.4f, TextAlignmentOptions.Bottom, WeaponColor);   // half the weapon name
+            sPdcAmmo = Text("PdcAmmo", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 30f),
+                            new Vector2(300f, 28f), 21.6f, TextAlignmentOptions.Bottom, WeaponColor);   // 75% of the weapon name
             sPdcAmmo.fontStyle = FontStyles.Bold;
             var bar = new GameObject("PdcBar", typeof(RectTransform));
             bar.transform.SetParent(sAim, false);

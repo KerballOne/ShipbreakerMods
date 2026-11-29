@@ -341,6 +341,21 @@ namespace TheExpanse
         static void Unpark()
         {
             if (!sParked) return;
+            // Free ship pieces lying aboard that the flight does not carry (knocked or cut loose in a way no split event
+            // reported, or brought aboard while parked) stayed where they were when the ship jumped: left outside the
+            // hull, or hit by it. Taken on now, while the parked pose still decides what is aboard, so they jump too.
+            int strays = 0;
+            try
+            {
+                foreach (var body in Object.FindObjectsOfType<Rigidbody>())
+                {
+                    if (body == null || body.isKinematic || IsCarried(body) || !Aboard(body.worldCenterOfMass)) continue;
+                    if (body.GetComponent<BBI.Unity.Game.Player>() != null || body.GetComponentInChildren<StructurePart>() == null) continue;
+                    TakeOn(body, body, "lying aboard untracked");
+                    strays++;
+                }
+            }
+            catch (System.Exception ex) { Plugin.Log.LogWarning($"[Flight] could not look for untracked pieces aboard: {ex.Message}"); }
             sParked = false;
             if (sParkPivot != sPivot) BackgroundJumped(sPivot - sParkPivot);
             GuardDamage();
@@ -387,7 +402,7 @@ namespace TheExpanse
                     rider.Transform.SetPositionAndRotation(sPivot + ShipRotation * rider.Position, ShipRotation * rider.Rotation);
             sPrevPivot = sPivot;
             sPrevRotation = ShipRotation;
-            Plugin.Log.LogInfo($"[Flight] unparked: the ship caught up {distance:0} m to where the flight has it, {moved} body(ies) moved; " +
+            Plugin.Log.LogInfo($"[Flight] unparked: the ship caught up {distance:0} m to where the flight has it, {moved} body(ies) moved ({strays} untracked piece(s) taken on first); " +
                                $"under way again at {Speed:0.0} m/s.");
         }
 
