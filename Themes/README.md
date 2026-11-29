@@ -6,10 +6,11 @@ Reskins Hardspace: Shipbreaker from folders of your own files. Drop pictures and
 - **Loading:** a picture on the loading screen.
 - **Planet:** the planet in the sky outside the work bay and the hab.
 - **Music:** your own tracks during a shift.
+- **Loading sound:** your own sound in place of the game's when you pick a ship and the shift starts loading.
 
 Each part is separate. If a folder is empty, that part of the game stays exactly as it ships.
 
-The mod comes with a Mars theme to start from: four menu pictures, thirteen loading pictures and Mars in place of the Earth. It comes with no music.
+The mod comes with a Mars theme to start from: four menu pictures, thirteen loading pictures and Mars in place of the Earth. It comes with no music or loading sound.
 
 ## The folders
 
@@ -21,6 +22,7 @@ Themes\
   Loading\       loading screen pictures
   Planet\        planet pictures
   Audio\Shift\   music for shifts
+  Audio\Loading\ sound for the start of a shift
 ```
 
 Add, replace or delete files in these folders to change what you get. File names don't matter.
@@ -62,6 +64,13 @@ Add, replace or delete files in these folders to change what you get. File names
 - The game's own shift music is silenced while your tracks are in use.
 
 Tracks added while a shift is running are picked up without restarting.
+
+### Loading sound
+
+- MP3 or WAV, in `Audio\Loading\`. With several files, one is picked at random each time.
+- It plays in place of the game's own sound (the riser and metal hit) when you pick a ship and the shift starts loading.
+- It plays to its end, or fades out when the shift begins.
+- It follows the game's own Sound Effects and Master volume sliders.
 
 ## Going back to the stock game
 
@@ -105,6 +114,13 @@ Edit it while the game is closed.
 - **NextTrackKey** (default `RightBracket`, the `]` key): skip to the next track.
 
 The keys use Unity key names, such as `PageUp` or `F8`. Add modifiers with `+`, such as `RightBracket + LeftAlt`. Set a key to `None` to turn it off.
+
+**[LoadSound]**
+- **Enabled** (default true): play the sound in the loading sound folder.
+- **Folder** (default `Audio/Loading`): the folder to read it from.
+- **Events** (default `sfx_ui_hud_level_select`): the game's sound events replaced, separated by commas.
+- **Volume** (default 1): loudness of your sound, from 0 to 1, on top of the game's own sliders.
+- **FadeSeconds** (default 2): how long your sound takes to fade out when the shift begins before it has ended.
 
 ## Notes
 
