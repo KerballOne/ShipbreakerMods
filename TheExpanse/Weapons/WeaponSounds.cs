@@ -204,9 +204,11 @@ namespace TheExpanse
         const float DefaultCut = 6f;        // a one-off recording with no length given is cut off after this (some loop)
         const float EventCut = 30f;         // and a one-off event after this
 
-        static Voice? Start(Sound s, float cutAfter)
+        static Voice? Start(Sound s, float cutAfter) => Start(sEmitter, s, cutAfter);
+
+        static Voice? Start(GameObject? emitter, Sound s, float cutAfter)
         {
-            if (sEmitter == null) return null;
+            if (emitter == null) return null;
             var v = new Voice { Until = cutAfter > 0f ? Time.unscaledTime + cutAfter : 0f };
             string result;
             try
@@ -214,7 +216,7 @@ namespace TheExpanse
                 if (s.Node != 0)
                 {
                     v.Sequence = true;
-                    v.Id = AkSoundEngine.DynamicSequenceOpen(sEmitter);
+                    v.Id = AkSoundEngine.DynamicSequenceOpen(emitter);
                     if (v.Id == 0) result = "the sound engine opened no sequence";
                     else
                     {
@@ -227,7 +229,7 @@ namespace TheExpanse
                 }
                 else
                 {
-                    v.Id = AkSoundEngine.PostEvent(s.Name, sEmitter);
+                    v.Id = AkSoundEngine.PostEvent(s.Name, emitter);
                     result = v.Id != 0 ? "event posted" : "the event did not play (unknown, or its sound bank is not loaded)";
                 }
             }
@@ -256,6 +258,30 @@ namespace TheExpanse
         {
             if (setting == null) return;
             foreach (var s in Parse(setting.Value)) Start(s, s.Seconds > 0f ? s.Seconds : (s.Node != 0 ? DefaultCut : EventCut));
+        }
+
+        // A list of sounds as in a [Sounds] setting, played once from another sound source (the reactor's). Their time
+        // is kept here with the rest (CutOff runs every frame, flying or not).
+        internal static void PlayOn(GameObject? emitter, string? list)
+        {
+            if (emitter == null) return;
+            foreach (var s in Parse(list)) Start(emitter, s, s.Seconds > 0f ? s.Seconds : (s.Node != 0 ? DefaultCut : EventCut));
+        }
+
+        // Game sound parameters ("name=value, ...") set on a sound source; the names it took, for the log.
+        internal static string SetParameters(GameObject emitter, string? list)
+        {
+            var set = new List<string>();
+            foreach (var piece in (list ?? "").Split(','))
+            {
+                var pair = piece.Split('=');
+                if (pair.Length != 2 || pair[0].Trim().Length == 0 ||
+                    !float.TryParse(pair[1].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float value)) continue;
+                AKRESULT result = AKRESULT.AK_Fail;
+                try { result = AkSoundEngine.SetRTPCValue(pair[0].Trim(), value, emitter); } catch { }
+                set.Add($"{pair[0].Trim()} = {value:0.##} ({result})");
+            }
+            return set.Count > 0 ? string.Join(", ", set) : "none";
         }
 
         // A setting that runs while something lasts.

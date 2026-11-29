@@ -971,6 +971,7 @@ namespace TheExpanse
                                 sPhase = Phase.Meltdown;
                                 sPhaseStarted = Time.time;
                                 Plugin.Log.LogInfo("[Reactor] MELTDOWN, started as " + ReactorFire.StartMeltdown(em, sCoreEntity) + ".");
+                                ReactorSound.GhostMeltdown();
                             }
                         }
                     }
@@ -1011,7 +1012,7 @@ namespace TheExpanse
                 if (sInjectors[i].HandlePulled) JudgePull(i);
                 CheckOrder(i);
             }
-            if (sInjectors.All(x => !Connected(x.Index))) { BeginFade($"injector {i} was the last one: the reactor is shut down"); return; }
+            if (sInjectors.All(x => !Connected(x.Index))) { BeginFade($"injector {i} was the last one: the reactor is shut down"); ReactorSound.Shutdown(); return; }
             Plugin.Log.LogInfo($"[Reactor] injector {i} disconnected: {BalanceText()}.");
         }
 

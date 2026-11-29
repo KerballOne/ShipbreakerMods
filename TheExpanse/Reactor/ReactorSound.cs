@@ -72,6 +72,60 @@ namespace TheExpanse
             if (Plugin.ReactorSounds.Value) Post(name);
         }
 
+        // Single recordings, chosen by ear in SoundGallery (the list form of WeaponSounds' [Sounds] settings):
+        //   PulseSound      at the height of each pulse;
+        //   ShutdownSound   when the last injector is off and the plasma fades;
+        //   SoundParameters game sound parameters on the reactor's sound source (the pulse's recording is one layer of the
+        //                   game's impact sound, picked by Velocity).
+        static BepInEx.Configuration.ConfigEntry<string>? sPulseSound, sShutdownSound, sSoundParameters;
+        static string sParametersSet = "\0";
+        static BepInEx.Configuration.ConfigEntry<float>? sPulseLead;
+
+        static void Bind()
+        {
+            if (sPulseSound != null) return;
+            var config = Plugin.Instance.Config;
+            const string how = " A list of 'name:number' (one recording), 'name:number:seconds' or a game sound event name, separated by commas; empty = silent.";
+            sPulseSound = config.Bind("Reactor", "PulseSound", "sfx_player_impact_hard_06:840113691:1",
+                "Played at the height of each pulse of the plasma." + how);
+            sPulseLead = config.Bind("Reactor", "PulseSoundLead", 0f, new BepInEx.Configuration.ConfigDescription(
+                "Seconds the pulse sound starts before the core's peak (where the core is brightest and the handle lights step). " +
+                "Raise it if the sound is heard after the peak; a negative value plays it later.",
+                new BepInEx.Configuration.AcceptableValueRange<float>(-1f, 1f)));
+            sShutdownSound = config.Bind("Reactor", "ShutdownSound", "sfx_powerGenerator_powerDown_AB:455774783:6.5",
+                "Played when the last injector is off and the reactor shuts down." + how);
+            sSoundParameters = config.Bind("Reactor", "SoundParameters", "Velocity=100",
+                "Game sound parameters set on the reactor's sound source (name=value, separated by commas). Some recordings are " +
+                "silent or the wrong layer unless the game parameter that drives them is set: the impact sounds follow Velocity.");
+        }
+
+        // The last injector is off (from ReactorControl): the shutdown sound, fading with the plasma.
+        internal static void Shutdown()
+        {
+            Bind();
+            if (Plugin.ReactorSounds.Value) WeaponSounds.PlayOn(sEmitter, sShutdownSound!.Value);
+        }
+
+        // A meltdown on a ghost ship: something else is heard, at the ear. Not a setting.
+        static GameObject? sOther;
+
+        internal static void GhostMeltdown()
+        {
+            if (!Plugin.ReactorSounds.Value || GhostNodes.Original <= 0f) return;
+            try
+            {
+                if (sOther != null) { try { AkSoundEngine.StopAll(sOther); AkSoundEngine.UnregisterGameObj(sOther); } catch { } Object.Destroy(sOther); }
+                sOther = new GameObject("TheExpanse_ReactorOther");
+                var at = sEar != null ? sEar.position : (Camera.main != null ? Camera.main.transform.position : Vector3.zero);
+                sOther.transform.position = at;
+                AkSoundEngine.RegisterGameObj(sOther, "TheExpanse_ReactorOther");
+                AkSoundEngine.SetObjectPosition(sOther, at, Vector3.forward, Vector3.up);
+                AkSoundEngine.SetRTPCValue(sTouchRtpc, 100f, sOther);
+                WeaponSounds.PlayOn(sOther, "sfx_furnace_god_02:81713823:13");
+            }
+            catch { }
+        }
+
         static uint Post(string name)
         {
             if (sEmitter == null || string.IsNullOrWhiteSpace(name)) return 0;
@@ -141,6 +195,13 @@ namespace TheExpanse
             {
                 sEmitter = new GameObject("TheExpanse_ReactorSound");
                 try { AkSoundEngine.RegisterGameObj(sEmitter, "TheExpanse_ReactorSound"); } catch { }
+                sParametersSet = "\0";
+            }
+            Bind();
+            if (sSoundParameters!.Value != sParametersSet)
+            {
+                sParametersSet = sSoundParameters.Value;
+                Plugin.Log.LogInfo("[Reactor] game sound parameters on the reactor's sound source: " + WeaponSounds.SetParameters(sEmitter, sParametersSet) + ".");
             }
             // Volume by distance from where the game hears from.
             if (sListener == null) FindListener();
@@ -183,6 +244,14 @@ namespace TheExpanse
             if (sLastPulse >= 0f && audible && sLastPulse < 0.5f && pulse >= 0.5f)
             {
                 Rumble(touching ? 1f : reach * (0.35f + 0.5f * Mathf.Clamp01(imbalance / 2.4f)));
+            }
+            // The pulse's sound: on the beat (the core's peak, where the handle lights step), or PulseSoundLead seconds
+            // before it, to make up for the time the sound engine takes to start a recording.
+            float beat = Mathf.Repeat(0.5f - sPulseLead!.Value / Mathf.Max(0.2f, Plugin.ReactorPulseSeconds.Value), 1f);
+            if (sounds && audible && sLastPulse >= 0f && pulse != sLastPulse &&
+                (pulse > sLastPulse ? sLastPulse < beat && pulse >= beat : sLastPulse < beat || pulse >= beat))
+            {
+                WeaponSounds.PlayOn(sEmitter, sPulseSound!.Value);
             }
             RumbleFrame();
             sLastPulse = pulse;

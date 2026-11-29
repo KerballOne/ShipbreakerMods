@@ -42,6 +42,7 @@
   .slot.on[data-g=PDC] { background: var(--pdc); border-color: var(--pdc); }
   .slot.on[data-g=Torpedo] { background: var(--torp); border-color: var(--torp); }
   .slot.on[data-g="Rail gun"] { background: var(--rail); border-color: var(--rail); }
+  .slot.on[data-g=Reactor] { background: var(--ok); border-color: var(--ok); }
   .files { display: flex; flex-wrap: wrap; gap: 5px; }
   .file { font: 12px ui-monospace, Consolas, monospace; padding: 3px 8px; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
   .pickfile { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; border: 1px solid transparent; border-radius: 6px; padding: 1px 3px 1px 5px; }
@@ -79,12 +80,14 @@ const SLOTS = {
   'PDC': ['fire', 'motor loop', 'cease fire', 'hit', 'empty'],
   'Torpedo': ['door open', 'door close', 'load', 'eject', 'drive', 'blast'],
   'Rail gun': ['charge', 'full charge', 'fire', 'reload', 'ready', 'no slugs'],
+  'Reactor': ['pulse', 'escalate', 'overload / meltdown', 'shutdown'],
 };
-const TABS = ['PDC', 'Torpedo', 'Rail gun', 'All sounds', 'My picks'];
+const TABS = ['PDC', 'Torpedo', 'Rail gun', 'Reactor', 'All sounds', 'My picks'];
 const HINTS = {
   'PDC': 'Suggestions for the point defense cannons. The mod fires 20 rounds a second per turret, so a one-shot needs to be short and have several variations, or use a loop for the whole burst.',
   'Torpedo': 'Suggestions for the tube doors, the torpedo coming off the tray, the cold-gas eject, the drive lighting and the blast.',
   'Rail gun': 'Suggestions for the 1 s charge, holding at full charge, the shot, and the 5 s reload.',
+  'Reactor': 'Suggestions for reactor control, in the order of the chips: the plasma\'s pulse and hum, stepping up a level, the overload or meltdown, and a shutdown.',
   'All sounds': 'Every sound event in the game except speech, music and story scenes. Use the search box.',
   'My picks': '',
 };
