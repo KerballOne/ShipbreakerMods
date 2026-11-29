@@ -1162,9 +1162,10 @@ namespace TheExpanse
             float dt = Time.fixedDeltaTime;
             if (dt <= 0f) return;
 
-            float drive = Mathf.Max(0f, Plugin.FlightDriveAcceleration.Value);
-            float thrusters = Mathf.Max(0f, Plugin.FlightThrusterAcceleration.Value);
-            float turnAccel = Mathf.Max(0f, Plugin.FlightTurnAcceleration.Value) * Mathf.Deg2Rad;
+            // scaled by what still works on the ship (ShipSystems: 0 with no power or reactor)
+            float drive = Mathf.Max(0f, Plugin.FlightDriveAcceleration.Value) * ShipSystems.DriveFactor;
+            float thrusters = Mathf.Max(0f, Plugin.FlightThrusterAcceleration.Value) * ShipSystems.RcsFactor;
+            float turnAccel = Mathf.Max(0f, Plugin.FlightTurnAcceleration.Value) * Mathf.Deg2Rad * ShipSystems.RcsFactor;
             float maxRate = Mathf.Max(1f, Plugin.FlightMaxTurnRate.Value) * Mathf.Deg2Rad;
 
             bool autoStop = AutoStep(drive);
@@ -1189,7 +1190,7 @@ namespace TheExpanse
             var local = Quaternion.Inverse(Quaternion.LookRotation(Forward, Up));
             var spinLocal = local * sSpin;                  // x pitch (about right), y yaw (about up), z roll (about forward)
             var command = sAuto != Auto.None ? Vector3.zero : new Vector3(-sTurn.x, sTurn.y, -sTurn.z) * turnAccel;
-            spinLocal += command * dt + new Vector3(-sMouseTurn.x, sMouseTurn.y, 0f) * Mathf.Deg2Rad;
+            spinLocal += command * dt + new Vector3(-sMouseTurn.x, sMouseTurn.y, 0f) * Mathf.Deg2Rad * ShipSystems.RcsFactor;
             sMouseTurn = Vector3.zero;
             if (sAuto == Auto.Flip || sAuto == Auto.Burn) spinLocal = FlipSpin(spinLocal, turnAccel, maxRate, dt, local);
             else if (sHold || sBrake || sAuto == Auto.Stop || Weapons.HoldAttitude)
@@ -1310,7 +1311,7 @@ namespace TheExpanse
         // from where the camera's frame has them this frame, as a share of one step's travel; once a second over 50 m/s.
 
         // the ship's own bodies (not the loose things lying aboard)
-        static IEnumerable<Rigidbody> ShipBodies()
+        internal static IEnumerable<Rigidbody> ShipBodies()
         {
             foreach (var c in sBodies) if (c.Body != null && !c.Loose) yield return c.Body;
         }

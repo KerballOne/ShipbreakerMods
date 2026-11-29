@@ -72,7 +72,7 @@ namespace TheExpanse
         {
             var frame = truss.parent;
             if (frame == null) return;
-            if (!LongAxis(truss, out var trussAxis, out var trussCenter, out _)) { Plugin.Log.LogWarning($"[Weapons] PDC '{name}': its truss has no mesh; not driven."); return; }
+            if (!LongAxis(truss, out var trussAxis, out var trussCenter, out _, out var trussHow)) { Plugin.Log.LogWarning($"[Weapons] PDC '{name}': its truss has no mesh; not driven."); return; }
             if (!LongAxis(barrel, out var barrelAxis, out var barrelCenter, out float barrelLength)) { Plugin.Log.LogWarning($"[Weapons] PDC '{name}': its barrel has no mesh; not driven."); return; }
             // the barrel points away from the body
             if (Vector3.Dot(barrelAxis, barrelCenter - body.position) < 0f) barrelAxis = -barrelAxis;
@@ -87,6 +87,9 @@ namespace TheExpanse
                 if (bx >= by && bx >= bz) { bodyAxis = body.right; bodyLocal = "x"; }
                 else if (by >= bz) { bodyAxis = body.up; bodyLocal = "y"; }
             }
+            // kept square to the truss axis (a slanted truss leaves the body's own axes a little off it)
+            var square = bodyAxis - Vector3.Dot(bodyAxis, trussAxis) * trussAxis;
+            if (square.sqrMagnitude > 1e-4f) bodyAxis = square.normalized;
             var t = new Turret
             {
                 Name = name, Prefix = "PDC_" + name + "_", Truss = truss, Body = body, Barrel = barrel, Frame = frame,
@@ -105,24 +108,66 @@ namespace TheExpanse
             sTurrets.Add(t);
             if (!sKnown.Contains(name)) sKnown.Add(name);
             var ship = FlightModel.Frame;
-            Plugin.Log.LogInfo($"[Weapons] PDC '{name}': truss turns about {Describe(trussAxis, ship)} through {trussCenter}, body about its local {bodyLocal} " +
+            Plugin.Log.LogInfo($"[Weapons] PDC '{name}': truss turns about {Describe(trussAxis, ship)} through {trussCenter} (axis from {trussHow}), body about its local {bodyLocal} " +
                                $"{Describe(bodyAxis, ship)} ({Vector3.Angle(trussAxis, bodyAxis):0} deg to the truss axis), barrel points " +
                                $"{Describe(barrelAxis, ship)}, {barrelLength:0.0} m long; parents: truss '{frame.name}', body '{(body.parent != null ? body.parent.name : "none")}', " +
                                $"barrel '{(barrel.parent != null ? barrel.parent.name : "none")}'{(body.parent != frame || barrel.parent != frame ? " (differ: placed in world space)" : "")}.");
         }
 
-        // The longest side of a piece's mesh: its direction and middle in world space, and its length.
-        static bool LongAxis(Transform t, out Vector3 axis, out Vector3 center, out float length)
+        // The long axis of a piece's mesh: its direction and middle in world space, and its length. From the mesh's
+        // vertices when they can be read (a piece modeled tilted inside an unturned transform, like the fore trusses,
+        // turns about its real slant); else the longest side of the mesh's box, along one of the transform's axes.
+        static bool LongAxis(Transform t, out Vector3 axis, out Vector3 center, out float length) => LongAxis(t, out axis, out center, out length, out _);
+
+        static bool LongAxis(Transform t, out Vector3 axis, out Vector3 center, out float length, out string how)
         {
-            axis = center = Vector3.zero; length = 0f;
+            axis = center = Vector3.zero; length = 0f; how = "";
             var filter = t.GetComponent<MeshFilter>();
             if (filter == null || filter.sharedMesh == null) return false;
-            var b = filter.sharedMesh.bounds;
-            var size = Vector3.Scale(b.size, t.lossyScale);
+            var mesh = filter.sharedMesh;
+            var b = mesh.bounds;
+            var scale = t.lossyScale;
+            var size = Vector3.Scale(b.size, scale);
             int k = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
-            axis = (k == 0 ? t.right : k == 1 ? t.up : t.forward).normalized;
+            var boxLocal = k == 0 ? Vector3.right : k == 1 ? Vector3.up : Vector3.forward;
+            axis = (t.rotation * boxLocal).normalized;
             center = t.TransformPoint(b.center);
             length = k == 0 ? size.x : k == 1 ? size.y : size.z;
+            how = "the mesh's box (vertices not readable)";
+            if (!mesh.isReadable) return true;
+            var verts = mesh.vertices;
+            if (verts.Length < 4) return true;
+
+            // principal axis of the vertices (in the piece's space, scaled): power iteration on their spread
+            var mean = Vector3.zero;
+            for (int i = 0; i < verts.Length; i++) mean += Vector3.Scale(verts[i], scale);
+            mean /= verts.Length;
+            float xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0;
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var d = Vector3.Scale(verts[i], scale) - mean;
+                xx += d.x * d.x; xy += d.x * d.y; xz += d.x * d.z; yy += d.y * d.y; yz += d.y * d.z; zz += d.z * d.z;
+            }
+            var dir = Vector3.Scale(boxLocal, size).normalized;
+            for (int n = 0; n < 32; n++)
+            {
+                var next = new Vector3(xx * dir.x + xy * dir.y + xz * dir.z, xy * dir.x + yy * dir.y + yz * dir.z, xz * dir.x + yz * dir.y + zz * dir.z);
+                if (next.sqrMagnitude < 1e-12f) return true;
+                dir = next.normalized;
+            }
+            float lo = float.MaxValue, hi = float.MinValue;
+            for (int i = 0; i < verts.Length; i++)
+            {
+                float p = Vector3.Dot(Vector3.Scale(verts[i], scale) - mean, dir);
+                if (p < lo) lo = p; if (p > hi) hi = p;
+            }
+            var mid = mean + dir * ((lo + hi) * 0.5f);
+            axis = (t.rotation * dir).normalized;
+            center = t.position + t.rotation * mid;
+            length = hi - lo;
+            float off = Vector3.Angle(dir, boxLocal);
+            if (off > 90f) off = 180f - off;
+            how = $"the mesh's vertices ({off:0.0} deg off its transform's axis)";
             return true;
         }
 

@@ -21,6 +21,9 @@ namespace TheExpanse
         static Material? sBlockMaterial, sNozzleMaterial, sJetMaterial;
         static bool sHooked;
 
+        // The RCS blocks set up on this ship (ships.json), each on the part it was placed on.
+        internal static IReadOnlyList<GameObject> Blocks => sBlocks;
+
         internal static void Clear()
         {
             foreach (var b in sBlocks) if (b != null) Object.Destroy(b);

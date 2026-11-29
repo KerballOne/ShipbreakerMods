@@ -36,7 +36,7 @@ namespace TheExpanse
         static bool sClockLogged;
         static readonly System.Reflection.FieldInfo? sTimerTextField = HarmonyLib.AccessTools.Field(typeof(BBI.Unity.Game.UI.GameTimerUIController), "m_TimerText");
         static TextMeshProUGUI? sDriveText, sDrivePercent, sRcsText, sRcsPercent, sSpeedText, sTurnText, sAccelText, sAutoText, sPromptText, sPromptKey;
-        static TextMeshProUGUI? sModeText, sAimText;
+        static TextMeshProUGUI? sModeText, sAimText, sSystemsText;
         static RectTransform? sAim, sPdcBar, sRail, sRailBar, sTorp, sTorpBar, sLootLayer;
         static TextMeshProUGUI? sToast;
         static readonly List<(RectTransform marker, TextMeshProUGUI text, TextMeshProUGUI count)> sLootMarkers = new List<(RectTransform, TextMeshProUGUI, TextMeshProUGUI)>();
@@ -130,7 +130,7 @@ namespace TheExpanse
             sShadowed = null;
             sReadout = sDriveFill = sRcsFill = sPrompt = null;
             sDriveText = sDrivePercent = sRcsText = sRcsPercent = sSpeedText = sTurnText = sAccelText = sAutoText = sPromptText = sPromptKey = null;
-            sModeText = sAimText = null;
+            sModeText = sAimText = sSystemsText = null;
             sAim = sPdcBar = sRail = sRailBar = sTorp = sTorpBar = sLootLayer = null;
             sToast = null;
             sLootMarkers.Clear();
@@ -248,6 +248,9 @@ namespace TheExpanse
             PlaceRowTwo();
             ShowBubble();
             ShowHome();
+            string problem = ShipSystems.Problem;
+            sSystemsText!.gameObject.SetActive(problem.Length > 0);
+            if (problem.Length > 0) sSystemsText.text = problem;
             string auto = FlightModel.AutoStatus;
             sAutoText!.gameObject.SetActive(auto.Length > 0);
             if (auto.Length > 0)
@@ -261,6 +264,7 @@ namespace TheExpanse
             bool weapon = Weapons.Allowed && (Weapons.Mode != WeaponMode.Helm || notice);
             sModeText!.gameObject.SetActive(weapon);
             if (weapon) sModeText.text = notice ? Weapons.Notice : Weapons.ModeName;
+            ShowAmmo(weapon, notice);
             ShowAim();
             ShowRailSight();
         }
@@ -319,10 +323,37 @@ namespace TheExpanse
                 float distance = Vector3.Distance(position, Pdc.AimPoint);
                 sAimText!.text = Pdc.Turrets.Count == 0 ? "NO PDCS"
                                : Pdc.AimHit ? (distance < 1000f ? $"{distance:0} M" : $"{distance / 1000f:0.0} KM") : "NO TARGET";
-                sPdcAmmo!.text = $"AMMO:   {Ammo.PdcTotal:N0}";
             }
             else sAimText!.text = "";
-            sPdcAmmo!.gameObject.SetActive(pdc);
+        }
+
+        // The ammunition left for the weapon selected, under its name: just the number, green from half full, orange
+        // from a fifth, red below. PDC, torpedoes and rail gun; hidden at the helm (and while a notice replaces the name).
+        static void ShowAmmo(bool weaponShown, bool notice)
+        {
+            bool pdc = weaponShown && !notice && Weapons.Mode == WeaponMode.Pdc;
+            bool torp = weaponShown && !notice && Weapons.Mode == WeaponMode.Torpedo;
+            bool rail = weaponShown && !notice && Weapons.Mode == WeaponMode.RailGun;
+            // one line for the PDC and torpedo counts (only one is ever selected)
+            sPdcAmmo!.gameObject.SetActive(pdc || torp);
+            sRailCount!.gameObject.SetActive(rail);
+            if (pdc) SetAmmo(sPdcAmmo, Ammo.PdcTotal, Ammo.PdcCapacity);
+            if (torp)
+            {
+                int capacity = 0;
+                foreach (var row in Torpedo.Rows) capacity += row.capacity;
+                SetAmmo(sPdcAmmo, Torpedo.Left, capacity);
+            }
+            if (rail) SetAmmo(sRailCount, Ammo.Rail, Ammo.RailCapacity);
+        }
+
+        static readonly Color AmmoOrange = new Color(1f, 0.6f, 0.15f, 1f);     // green and red: the PDC squares' own (below)
+
+        static void SetAmmo(TextMeshProUGUI text, int left, float capacity)
+        {
+            text.text = left.ToString("N0");
+            float share = capacity > 0f ? left / capacity : 1f;
+            text.color = share >= 0.5f ? AmmoGreen : share >= 0.2f ? AmmoOrange : AmmoRed;
         }
 
         static readonly Color TorpColor = new Color(0.78f, 0.45f, 1f, 0.95f);
@@ -420,8 +451,6 @@ namespace TheExpanse
             else if (!Ammo.RailReady) { sRailText!.text = "OFFLINE"; sRailText.color = RailRed; }
             else if (Ammo.Rail <= 0) { sRailText!.text = "NO SLUGS"; sRailText.color = RailRed; }
             else { sRailText!.text = "READY"; sRailText.color = RailGreen; }
-            // the slugs left, on their own line under the state
-            sRailCount!.text = $"AMMO:   {Ammo.Rail}";
         }
 
         // One segment per turret: bright on target, dim while turning to it, faint when it can't see the aim point.
@@ -626,9 +655,13 @@ namespace TheExpanse
             // bottom middle: flip and burn
             sAutoText = Text("Auto", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge),
                              new Vector2(900f, 30f), 18f, TextAlignmentOptions.Bottom, Amber);
-            // over it: the weapon mode, large
-            sModeText = Text("WeaponMode", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 34f),
-                             new Vector2(500f, 60f), 48f, TextAlignmentOptions.Bottom, new Color(1f, 0.35f, 0.25f, 1f));
+            // over everything there: what is out on the ship (ShipSystems), red
+            sSystemsText = Text("ShipSystems", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 104f),
+                                new Vector2(700f, 34f), 24f, TextAlignmentOptions.Bottom, new Color(1f, 0.25f, 0.2f, 1f));
+            sSystemsText.fontStyle = FontStyles.Bold;
+            // over it: the weapon's ammunition left (PDC, rail gun), and over that the weapon mode
+            sModeText = Text("WeaponMode", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 58f),
+                             new Vector2(500f, 40f), 28.8f, TextAlignmentOptions.Bottom, new Color(1f, 0.35f, 0.25f, 1f));
             sModeText.fontStyle = FontStyles.Bold;
             // the rail gun's sight: where the ship's nose points, with its charge under it
             sRail = Marker(sReadout, "railsight", 56f, RailColor, Vector2.zero);
@@ -641,8 +674,8 @@ namespace TheExpanse
             sRailText = Text("RailState", sRail, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -18f),
                              new Vector2(300f, 26f), 18f, TextAlignmentOptions.Top, RailColor);
             sRailText.fontStyle = FontStyles.Bold;
-            sRailCount = Text("RailCount", sRail, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -42f),
-                              new Vector2(300f, 24f), 18f, TextAlignmentOptions.Top, RailColor);
+            sRailCount = Text("RailCount", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 34f),
+                              new Vector2(300f, 22f), 14.4f, TextAlignmentOptions.Bottom, RailColor);   // half the weapon name
             sRailCount.fontStyle = FontStyles.Bold;
             // the torpedoes' cursor: a purple box with bright corners and a dot; under it a bar per tube, then the range
             sTorp = Marker(sReadout, "torpsight", 50f, TorpColor, Vector2.zero);
@@ -659,8 +692,8 @@ namespace TheExpanse
             sAim = Marker(sReadout, "reticle", 44f, WeaponColor, Vector2.zero);
             sAimText = Text("AimRange", sAim, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -26f),
                             new Vector2(300f, 26f), 18f, TextAlignmentOptions.Top, WeaponColor);
-            sPdcAmmo = Text("PdcAmmo", sAim, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -50f),
-                            new Vector2(300f, 24f), 18f, TextAlignmentOptions.Top, WeaponColor);
+            sPdcAmmo = Text("PdcAmmo", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 34f),
+                            new Vector2(300f, 22f), 14.4f, TextAlignmentOptions.Bottom, WeaponColor);   // half the weapon name
             sPdcAmmo.fontStyle = FontStyles.Bold;
             var bar = new GameObject("PdcBar", typeof(RectTransform));
             bar.transform.SetParent(sAim, false);

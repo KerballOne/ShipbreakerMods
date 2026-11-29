@@ -209,6 +209,19 @@ namespace TheExpanse
             return Mathf.Clamp01(PdcLeft(pdc) / (crates.Count * CrateRounds));
         }
 
+        // What every PDC's crates held when full (0 when no crates are known).
+        internal static float PdcCapacity
+        {
+            get
+            {
+                int crates = 0;
+                foreach (var list in sCrates.Values) crates += list.Count;
+                return crates * CrateRounds;
+            }
+        }
+
+        internal static float RailCapacity => Mathf.Max(0, Plugin.WeaponsRailGunSlugs.Value);
+
         internal static int PdcTotal
         {
             get

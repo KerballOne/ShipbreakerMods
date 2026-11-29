@@ -117,6 +117,7 @@ namespace TheExpanse
         internal static ConfigEntry<float> FlightSeatYaw = null!;
         internal static ConfigEntry<float> FlightCameraDistance = null!;
         internal static ConfigEntry<float> FlightDriveAcceleration = null!;
+        internal static ConfigEntry<bool> FlightRequireWorkingShip = null!;
         internal static ConfigEntry<float> FlightThrusterAcceleration = null!;
         internal static ConfigEntry<float> FlightTurnAcceleration = null!;
         internal static ConfigEntry<float> FlightMaxTurnRate = null!;
@@ -431,6 +432,10 @@ namespace TheExpanse
                 "How far the outside view starts from the ship's middle, in meters. 0: 1.3 times the ship's length.");
             FlightDriveAcceleration = Config.Bind("Flight", "DriveAcceleration", 5f,
                 "How hard the main drive pushes at full throttle, in meters per second per second (9.8 is 1 g).");
+            FlightRequireWorkingShip = Config.Bind("Flight", "RequireWorkingShip", true,
+                "The ship flies only with what it had when it spawned. No power (its generators, or the reactor's electricity): nothing works. " +
+                "Reactor out (cut off, melting down or shut down): no main drive, the RCS still works. Each thruster, drive mount or RCS block " +
+                "lost (or cut from its fuel) takes its share. False: every ship flies whatever its state.");
             FlightThrusterAcceleration = Config.Bind("Flight", "ThrusterAcceleration", 1f,
                 "How hard the side thrusters push the ship, in meters per second per second. The brake uses them too.");
             FlightTurnAcceleration = Config.Bind("Flight", "TurnAcceleration", 10f,
@@ -867,6 +872,7 @@ namespace TheExpanse
             MagBootsGuard.Resume();
             FlightJacks.Reset();
             ShipWalls.Reset();
+            ShipSystems.Reset();
             FlightHud.Reset();
             SuitAccelReadout.Reset();
             sHauntingDue = 0f;

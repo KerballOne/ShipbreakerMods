@@ -68,6 +68,10 @@ namespace TheExpanse
         static readonly Injector[] sInjectors = new Injector[Count];
         static readonly bool[] sSimulated = new bool[Count];       // test tools: treated as disconnected
         static Phase sPhase = Phase.Waiting;
+        internal static string PhaseName => sPhase.ToString();
+        static bool sRan;                       // the Expanse reactor game started on this ship (Gone alone may mean "never set up")
+        // The Expanse core was running and is now out: melted down, shut down (faded) or gone.
+        internal static bool ExpanseCoreDown => sRan && (sPhase == Phase.Meltdown || sPhase == Phase.Fading || sPhase == Phase.Gone);
         static float sNextSetupTry;
         static float sSpawnedAt = -1f, sLogicDue, sPhaseStarted, sBadSince = -1f, sNextCountdownLog;
         static StructurePart? sCore;
@@ -93,6 +97,7 @@ namespace TheExpanse
             TerminalScreens.Destroy();
             ReactorFire.Reset();
             sPhase = Phase.Waiting;
+            sRan = false;
             sSpawnedAt = -1f;
             sCore = null; sCoreEntity = Entity.Null;
 
@@ -302,6 +307,7 @@ namespace TheExpanse
             TerminalScreens.Find(core, center, down);
             ChooseMode(core);
             sPhase = Phase.Running;
+            sRan = true;
             int left = sInjectors.Count(x => x.Connected);
             if (left == 0) BeginFade("all injectors were already disconnected");
             else if (left < Count) Plugin.Log.LogInfo($"[Reactor] {Count - left} injector(s) already disconnected: {BalanceText()}.");

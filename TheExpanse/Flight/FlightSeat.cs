@@ -59,12 +59,10 @@ namespace TheExpanse
 
         // When the ship finished spawning (ShipAllSpawnWrapperEvent Complete), -1 while a level loads.
         internal static float ShipSpawnedAt = -1f;
-        static bool sQuickSat;
 
         internal static void Reset()
         {
             ShipSpawnedAt = -1f;
-            sQuickSat = false;
             if (Seated) Stand("level change");
             if (sGiveBackPending) GiveSuitBack();
             FlightModel.Reset();
@@ -107,6 +105,7 @@ namespace TheExpanse
                 GiveSuitBack();
             }
             if (!Allowed) { if (Seated) Stand("Flight Control turned off"); sNearest = null; return; }
+            ShipSystems.Tick(Seated);
             var controls = LynxControls.Instance;
             if (controls == null || !FindBody()) return;
 
@@ -129,10 +128,8 @@ namespace TheExpanse
             FindChairs();
             sNearest = NearestChair(sBody!.position, Mathf.Max(0.5f, Plugin.FlightSitDistance.Value));
             if (sNearest != null && controls.GetInputWasPressed(GameplayActions.GameplayActionSet.Interact)) { Sit(sNearest); return; }
-            // for testing: straight into the nearest seat, however far (F4)
-            // once per level: the shortcut from the Hab after spawning (later presses on foot after
-            // standing up, put you straight back in the seat)
-            if (Plugin.QuickSit.Value && !sQuickSat && QuickSitPressed())
+            // for testing: straight into the nearest seat, however far (F4), every time it is pressed on foot
+            if (Plugin.QuickSit.Value && QuickSitPressed())
             {
                 // not while the level is still loading: the ship's bodies, the suit's controls and HUD aren't all
                 // there yet (sitting then left suit HUD pieces behind and the weapons on a half-built ship)
@@ -145,8 +142,7 @@ namespace TheExpanse
                 var chair = NearestChair(sBody.position, float.MaxValue);
                 if (chair != null)
                 {
-                    Plugin.Log.LogInfo($"[Flight] quick sit: into '{chair.name}', {Vector3.Distance(sBody.position, chair.position):0} m away (once per level).");
-                    sQuickSat = true;
+                    Plugin.Log.LogInfo($"[Flight] quick sit: into '{chair.name}', {Vector3.Distance(sBody.position, chair.position):0} m away.");
                     Sit(chair);
                 }
                 else Plugin.Log.LogInfo("[Flight] quick sit: no seat found on this ship.");
@@ -198,6 +194,7 @@ namespace TheExpanse
             var stoodLocalRotation = frameBefore != null ? Quaternion.Inverse(frameBefore.rotation) * stoodFacing : Quaternion.identity;
             FlightCamera.Begin(chair);
             FlightModel.Begin(chair);
+            ShipSystems.Report(FlightModel.ShipBodies());
             FlightCamera.UseFrame(FlightModel.Frame);
             var frame = FlightModel.Frame;
             if (frame != null)
