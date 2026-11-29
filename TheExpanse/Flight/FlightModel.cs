@@ -1056,59 +1056,72 @@ namespace TheExpanse
         {
             if (!sFlying) return;
             var pad = InputManager.ActiveDevice;
-            bool camera = Input.GetMouseButton(1) || (pad != null && pad.CommandIsPressed);   // the camera has these
+            // the inputs as set in Options > Controls > FLIGHT (FlightControls)
+            bool keyLook = FlightControls.KeyHeld(FlightAction.Look), padLook = FlightControls.PadHeld(FlightAction.Look);
+            bool mouseCamera = keyLook, padCamera = padLook;   // the camera has these
             // the weapon wheel has the mouse and left stick while open; aiming (PDC, torpedo) has the mouse and right stick
             bool wheelOpen = WeaponWheel.Open;
-            if (wheelOpen || Weapons.Aiming) camera = true;
+            if (wheelOpen || Weapons.Aiming) mouseCamera = padCamera = true;
 
-            // side thrusters: the suit's move keys
-            float x = Axis(KeyCode.D, KeyCode.A), y = Axis(KeyCode.Space, KeyCode.C) - (Input.GetKey(KeyCode.LeftShift) ? 1f : 0f);
-            float z = Axis(KeyCode.W, KeyCode.S);
-            if (pad != null)
+            // side thrusters: keys, and the pad's (the left stick) unless the weapon wheel has it
+            float Keys(FlightAction a) => FlightControls.KeyValue(a);
+            float Pad(FlightAction a) => FlightControls.PadValue(a);
+            float x = Keys(FlightAction.ThrustRight) - Keys(FlightAction.ThrustLeft);
+            float y = Keys(FlightAction.ThrustUp) - Keys(FlightAction.ThrustDown);
+            float z = Keys(FlightAction.ThrustForward) - Keys(FlightAction.ThrustBack);
+            if (pad != null && Weapons.StickLatched && pad.LeftStick.Vector.magnitude < 0.25f) Weapons.StickLatched = false;
+            if (!wheelOpen && !Weapons.StickLatched)
             {
-                if (Weapons.StickLatched && pad.LeftStick.Vector.magnitude < 0.25f) Weapons.StickLatched = false;
-                if (!wheelOpen && !Weapons.StickLatched) { x += pad.LeftStickX.Value; z += pad.LeftStickY.Value; }
-                y += (pad.Action1.IsPressed ? 1f : 0f) - (pad.Action2.IsPressed ? 1f : 0f);
+                x += Pad(FlightAction.ThrustRight) - Pad(FlightAction.ThrustLeft);
+                z += Pad(FlightAction.ThrustForward) - Pad(FlightAction.ThrustBack);
             }
-            sThrust = Vector3.ClampMagnitude(new Vector3(x, Mathf.Clamp(y, -1f, 1f), z), 1f);
+            y += Pad(FlightAction.ThrustUp) - Pad(FlightAction.ThrustDown);
+            sThrust = Vector3.ClampMagnitude(new Vector3(Mathf.Clamp(x, -1f, 1f), Mathf.Clamp(y, -1f, 1f), Mathf.Clamp(z, -1f, 1f)), 1f);
 
-            // turning: mouse (spin added per movement) and right stick (turning acceleration)
-            bool q = Input.GetKey(KeyCode.Q), e = Input.GetKey(KeyCode.E);
-            float roll = (e ? 1f : 0f) - (q ? 1f : 0f), pitch = 0f, yaw = 0f;
-            bool l3 = pad != null && pad.LeftStickButton.IsPressed, r3 = pad != null && pad.RightStickButton.IsPressed;
-            if (pad != null)
+            // turning: mouse (spin added per movement), and pitch / yaw / roll inputs (turning acceleration); the pad's
+            // pitch follows the game's Invert Y, as the right stick did
+            float invert = LynxControlsUserOptions.InvertYAxis ? -1f : 1f;
+            float roll = FlightControls.Value(FlightAction.RollRight) - FlightControls.Value(FlightAction.RollLeft);
+            float pitch = Keys(FlightAction.PitchUp) - Keys(FlightAction.PitchDown);
+            float yaw = Keys(FlightAction.YawRight) - Keys(FlightAction.YawLeft);
+            if (!padCamera)
             {
-                roll += (pad.RightBumper.IsPressed || r3 ? 1f : 0f) - (pad.LeftBumper.IsPressed || l3 ? 1f : 0f);
-                if (!camera) { yaw += pad.RightStickX.Value; pitch += pad.RightStickY.Value * (LynxControlsUserOptions.InvertYAxis ? -1f : 1f); }
+                pitch += (Pad(FlightAction.PitchUp) - Pad(FlightAction.PitchDown)) * invert;
+                yaw += Pad(FlightAction.YawRight) - Pad(FlightAction.YawLeft);
             }
-            if (!camera)
+            if (!mouseCamera)
             {
                 float sensitivity = Mathf.Max(0f, Plugin.FlightMouseSensitivity.Value);
-                float invert = LynxControlsUserOptions.InvertYAxis ? -1f : 1f;
                 sMouseTurn += new Vector3(MouseAxis("mouse y", "Mouse Y") * invert, MouseAxis("mouse x", "Mouse X"), 0f) * sensitivity;
             }
             sTurn = new Vector3(Mathf.Clamp(pitch, -1f, 1f), Mathf.Clamp(yaw, -1f, 1f), Mathf.Clamp(roll, -1f, 1f));
-            sBrake = Input.GetKey(KeyCode.LeftControl) || (q && e) || (l3 && r3);
+            // the brake (its own input, or the pair set on the brake's two rows held together)
+            sBrake = FlightControls.Held(FlightAction.Brake);
             if (sBrake) sTurn.z = 0f;
 
-            // throttle
-            if (!camera)
+            // throttle: a bound mouse wheel steps it 5% a notch; other inputs move it at up to 50% a second
+            if (!mouseCamera)
             {
-                float wheel = MouseAxis("mouse z", "Mouse ScrollWheel");
-                if (Mathf.Abs(wheel) > 0.01f) PilotThrottle(Mathf.Clamp01(Throttle + Mathf.Sign(wheel) * 0.05f));
-                // (not in rail gun mode: RT fires it; the throttle stays as set)
-                if (pad != null && Weapons.Mode != WeaponMode.RailGun && Mathf.Abs(pad.RightTrigger.Value - pad.LeftTrigger.Value) > 0.05f)
-                    PilotThrottle(Mathf.Clamp01(Throttle + (pad.RightTrigger.Value - pad.LeftTrigger.Value) * 0.5f * Time.unscaledDeltaTime));
+                if (FlightControls.WheelTurned(FlightAction.ThrottleUp)) PilotThrottle(Mathf.Clamp01(Throttle + 0.05f));
+                if (FlightControls.WheelTurned(FlightAction.ThrottleDown)) PilotThrottle(Mathf.Clamp01(Throttle - 0.05f));
+                float keyRate = Keys(FlightAction.ThrottleUp) - Keys(FlightAction.ThrottleDown);
+                if (Mathf.Abs(keyRate) > 0.05f) PilotThrottle(Mathf.Clamp01(Throttle + keyRate * 0.5f * Time.unscaledDeltaTime));
             }
-            if (Input.GetKeyDown(KeyCode.Z)) PilotThrottle(1f);
-            if (Input.GetKeyDown(KeyCode.X) || (pad != null && pad.DPadDown.WasPressed)) PilotThrottle(0f);
+            // (the pad's not in rail gun mode: the trigger fires it; the throttle stays as set)
+            if (!padCamera && Weapons.Mode != WeaponMode.RailGun)
+            {
+                float padRate = Pad(FlightAction.ThrottleUp) - Pad(FlightAction.ThrottleDown);
+                if (Mathf.Abs(padRate) > 0.05f) PilotThrottle(Mathf.Clamp01(Throttle + padRate * 0.5f * Time.unscaledDeltaTime));
+            }
+            if (FlightControls.WasPressed(FlightAction.FullThrottle)) PilotThrottle(1f);
+            if (FlightControls.WasPressed(FlightAction.CutThrottle)) PilotThrottle(0f);
 
-            if (Input.GetKeyDown(KeyCode.T) || (pad != null && pad.DPadUp.WasPressed))
+            if (FlightControls.WasPressed(FlightAction.HoldAttitude))
             {
                 sHold = !sHold;
                 Plugin.Log.LogInfo(sHold ? "[Flight] hold attitude on." : "[Flight] hold attitude off.");
             }
-            if (Plugin.FlightFlipKey.Value.IsDown() || (pad != null && pad.DPadLeft.WasPressed))
+            if (FlightControls.WasPressed(FlightAction.FlipAndBurn))
             {
                 if (sAuto != Auto.None) CancelAuto("flip and burn pressed again");
                 else StartFlip();
@@ -1694,9 +1707,9 @@ namespace TheExpanse
         // The flip and burn line: what it is doing and how to stop it, or briefly how it ended.
         static string AutoLine()
         {
-            // the flip key as set ([Flight] FlipKey), or D-pad left on a controller
-            string cancel = LynxControls.Instance != null && LynxControls.Instance.LastInputType == InControl.BindingSourceType.DeviceBindingSource
-                ? "D-PAD LEFT" : Plugin.FlightFlipKey.Value.ToString().ToUpperInvariant();
+            // the flip and burn input as set (Options > Controls > FLIGHT), the pad's when the pad was used last
+            string cancel = FlightControls.Label(FlightAction.FlipAndBurn,
+                pad: LynxControls.Instance != null && LynxControls.Instance.LastInputType == InControl.BindingSourceType.DeviceBindingSource);
             switch (sAuto)
             {
                 case Auto.Flip: return $"\nFLIP AND BURN: FLIPPING ({cancel} to cancel)";

@@ -173,9 +173,9 @@ namespace TheExpanse
         static void Steer()
         {
             var device = InputManager.ActiveDevice;
-            bool padHeld = device != null && device.CommandIsPressed;   // View / Create (Share)
+            bool padHeld = FlightControls.PadHeld(FlightAction.Look);   // Options > Controls > FLIGHT: Look Around
             float yaw = 0f, pitch = 0f, zoom = 0f;
-            if (Input.GetMouseButton(1))
+            if (FlightControls.KeyHeld(FlightAction.Look))
             {
                 yaw = MouseAxis("mouse x", "Mouse X") * 3f;
                 pitch = -MouseAxis("mouse y", "Mouse Y") * 3f;

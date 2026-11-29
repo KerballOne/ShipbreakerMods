@@ -97,7 +97,7 @@ namespace TheExpanse
         {
             var pad = InputManager.ActiveDevice;
             sHeld = Weapons.Allowed && Weapons.Mode == WeaponMode.RailGun && !Weapons.Looking
-                    && (Input.GetMouseButton(0) || (pad != null && pad.RightTrigger.Value > 0.5f));
+                    && FlightControls.Value(FlightAction.Fire) > 0.5f;
         }
 
         // Every frame, LateUpdate after the ship's frame is placed.

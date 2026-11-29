@@ -109,7 +109,7 @@ namespace TheExpanse
         static TextMeshProUGUI? sRailText, sRailCount, sPdcAmmo;
         static readonly List<Image> sRailSegments = new List<Image>();
         static readonly List<Image> sPdcSegments = new List<Image>();
-        static RectTransform? sBubble, sPrograde, sRetrograde;
+        static RectTransform? sBubble, sPrograde, sRetrograde, sHoldIcon;
         static RectTransform? sHome, sHomeArrow;
         static TextMeshProUGUI? sHomeText;
         static readonly Color HomeColor = new Color(1f, 0.8f, 0.35f, 0.55f);
@@ -140,7 +140,7 @@ namespace TheExpanse
             sRailSegments.Clear();
             sPdcSegments.Clear();
             sPdcCrosses.Clear();
-            sBubble = sPrograde = sRetrograde = null;
+            sBubble = sPrograde = sRetrograde = sHoldIcon = null;
             sHome = sHomeArrow = null;
             sHomeText = null;
             sPromptIcon = null;
@@ -239,7 +239,9 @@ namespace TheExpanse
             SetFill(sRcsFill!, FlightModel.RcsLevel);
             sDrivePercent!.text = $"{FlightModel.Throttle * 100f:0}%";
             sRcsPercent!.text = $"{FlightModel.RcsLevel * 100f:0}%";
-            sRcsText!.text = FlightModel.Holding ? "HOLD" : "FREE";
+            sRcsText!.text = "";
+            // attitude hold: a lock beside the turn rate
+            sHoldIcon!.gameObject.SetActive(FlightModel.Holding);
             // speed and acceleration together (the drive and the thrusters both accelerate the ship)
             // top: turn rate, speed, acceleration (drive and thrusters both give it)
             sTurnText!.text = $"{FlightModel.TurnRate:0.0}°/s";
@@ -544,7 +546,12 @@ namespace TheExpanse
             sBubble!.anchoredPosition = new Vector2(x + BubbleSize / 2f, -RowTwoTop + 4f);
             x += BubbleSize + RowGap;
             sTurnText.rectTransform.anchoredPosition = new Vector2(x, -RowTwoTop - 6f);
+            // the attitude-hold lock just right of the turn rate (left out of the centering, so the row stays put)
+            x += turn + RowGap / 2f;
+            sHoldIcon!.anchoredPosition = new Vector2(x + HoldIconSize / 2f, -RowTwoTop - 6f - RowSize * 0.62f);
         }
+
+        const float HoldIconSize = 22f;
 
         static void SetFill(RectTransform fill, float level)
         {
@@ -640,6 +647,9 @@ namespace TheExpanse
                               new Vector2(520f, 30f), RowSize, TextAlignmentOptions.Top, Amber);
             foreach (var top in new[] { sSpeedText, sTurnText, sAccelText }) top.fontStyle = FontStyles.Bold;
             sBubble = Bubble(sReadout, new Vector2(0f, -RowTwoTop + 4f));
+            sHoldIcon = Marker(sReadout, "lock", HoldIconSize, Amber, Vector2.zero);
+            sHoldIcon.anchorMin = sHoldIcon.anchorMax = new Vector2(0.5f, 1f);
+            sHoldIcon.gameObject.SetActive(false);
             // the bay marker (outside and nose views): a thin hexagon outline with the distance, over the bay or on the
             // screen's edge
             var home = new GameObject("Home", typeof(RectTransform));
@@ -920,6 +930,15 @@ namespace TheExpanse
                             bool body = Abs(u) < 0.55f && v > -0.8f && v < 0.15f && !(Abs(u) < 0.15f && v < -0.35f);
                             bool roof = v >= 0.05f && v < 0.85f && Abs(u) < (0.85f - v) * 1.15f;
                             a = body || roof ? 1f : 0f;
+                            break;
+                        }
+                        case "lock":        // a padlock: a shackle arch over a solid body with a keyhole cut out
+                        {
+                            bool body = Abs(u) < 0.62f && v > -0.88f && v < 0.12f;
+                            bool keyhole = (u * u + (v + 0.3f) * (v + 0.3f) < 0.02f) || (Abs(u) < 0.06f && v < -0.3f && v > -0.62f);
+                            float sr = Mathf.Sqrt(u * u + (v - 0.12f) * (v - 0.12f));
+                            float shackle = v >= 0.12f ? Line(sr - 0.38f, 0.11f) : (Abs(Abs(u) - 0.38f) < 0.11f && v > 0f ? Line(Abs(u) - 0.38f, 0.11f) : 0f);
+                            a = Mathf.Max(body && !keyhole ? 1f : 0f, shackle);
                             break;
                         }
                         case "arrow":       // a triangle pointing up

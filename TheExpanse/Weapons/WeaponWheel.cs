@@ -69,10 +69,10 @@ namespace TheExpanse
             var pad = InputManager.ActiveDevice;
             if (!Open)
             {
-                if (Input.GetKeyDown(KeyCode.R) || (pad != null && pad.Action4.WasPressed)) OpenWheel();
+                if (FlightControls.WasPressed(FlightAction.WeaponWheel)) OpenWheel();
                 return;
             }
-            bool held = Input.GetKey(KeyCode.R) || (pad != null && pad.Action4.IsPressed);
+            bool held = FlightControls.Held(FlightAction.WeaponWheel);
             if (!held) Close(cancel: false);
         }
 

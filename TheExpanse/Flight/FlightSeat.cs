@@ -92,7 +92,7 @@ namespace TheExpanse
         {
             if (controls.GetInputIsPressed(GameplayActions.GameplayActionSet.Interact)) return true;
             var pad = InputManager.ActiveDevice;
-            return Input.GetKey(KeyCode.F) || (pad != null && pad.Action3.IsPressed);
+            return FlightControls.Value(FlightAction.StandUp) > 0.5f;
         }
 
         // Every frame (Update).
@@ -286,9 +286,7 @@ namespace TheExpanse
 
         static bool ViewTogglePressed()
         {
-            if (Input.GetKeyDown(KeyCode.V)) return true;
-            var device = InputManager.ActiveDevice;
-            return device != null && device.DPadRight.WasPressed;
+            return FlightControls.WasPressed(FlightAction.ChangeView);
         }
 
         // ---- where -------------------------------------------------------------------------------------------------

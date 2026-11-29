@@ -225,7 +225,7 @@ namespace TheExpanse
         {
             var pad = InputManager.ActiveDevice;
             bool down = Weapons.Allowed && Weapons.Mode == WeaponMode.Torpedo && !Weapons.Looking
-                        && (Input.GetMouseButton(0) || (pad != null && pad.RightTrigger.Value > 0.5f));
+                        && FlightControls.Value(FlightAction.Fire) > 0.5f;
             if (down && !sPressed) Launch();
             sPressed = down;
         }

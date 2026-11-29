@@ -24,7 +24,7 @@ namespace TheExpanse
             get
             {
                 var pad = InControl.InputManager.ActiveDevice;
-                return Input.GetMouseButton(1) || (pad != null && pad.CommandIsPressed);
+                return FlightControls.Held(FlightAction.Look);
             }
         }
 
@@ -97,10 +97,10 @@ namespace TheExpanse
             if (WeaponWheel.Open) return;
             // 1-4 as on the suit, not with Alt (setup mode's keys)
             if (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) return;
-            if (Input.GetKeyDown(KeyCode.Alpha1)) SetMode(WeaponMode.Helm, "key 1");
-            else if (Input.GetKeyDown(KeyCode.Alpha2)) SetMode(WeaponMode.Pdc, "key 2");
-            else if (Input.GetKeyDown(KeyCode.Alpha3)) SetMode(WeaponMode.Torpedo, "key 3");
-            else if (Input.GetKeyDown(KeyCode.Alpha4)) SetMode(WeaponMode.RailGun, "key 4");
+            if (FlightControls.WasPressed(FlightAction.Helm)) SetMode(WeaponMode.Helm, "its input");
+            else if (FlightControls.WasPressed(FlightAction.Pdc)) SetMode(WeaponMode.Pdc, "its input");
+            else if (FlightControls.WasPressed(FlightAction.Torpedo)) SetMode(WeaponMode.Torpedo, "its input");
+            else if (FlightControls.WasPressed(FlightAction.RailGun)) SetMode(WeaponMode.RailGun, "its input");
         }
 
         // Leaving the seat: back to the helm, wheel shut.

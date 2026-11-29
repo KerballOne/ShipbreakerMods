@@ -129,7 +129,7 @@ namespace TheExpanse
         {
             var pad = InputManager.ActiveDevice;
             sFiring = Weapons.Allowed && Weapons.Mode == WeaponMode.Pdc && !Weapons.Looking
-                      && (Input.GetMouseButton(0) || (pad != null && pad.RightTrigger.Value > 0.5f));
+                      && FlightControls.Value(FlightAction.Fire) > 0.5f;
         }
 
         // Every frame, LateUpdate after the turrets are placed.

@@ -131,7 +131,6 @@ namespace TheExpanse
         internal static ConfigEntry<float> FlightParkingSphere = null!;
         internal static ConfigEntry<float> FlightMasterJackMass = null!;
         internal static ConfigEntry<float> FlightLightJackMass = null!;
-        internal static ConfigEntry<KeyboardShortcut> FlightFlipKey = null!;
         internal static ConfigEntry<bool> WeaponsEnabled = null!;
         internal static ConfigEntry<float> WeaponsAimSpeed = null!, WeaponsPdcSlewRate = null!, WeaponsPdcRange = null!;
         internal static ConfigEntry<float> WeaponsPdcRate = null!, WeaponsPdcMuzzleSpeed = null!, WeaponsPdcHeatPerRound = null!;
@@ -476,8 +475,7 @@ namespace TheExpanse
                 "The Master Jack (the Hab) always stays put.");
             FlightMasterJackMass = Config.Bind("Flight", "MasterJackMass", 200f,
                 "Not used: the Master Jack (the Hab) always stays put.");
-            FlightFlipKey = Config.Bind("Flight", "FlipKey", new KeyboardShortcut(UnityEngine.KeyCode.G),
-                "Flip and burn (D-pad left on a pad): turn tail-first and burn the drive down to a stop. R is the weapon wheel.");
+            FlightControls.Bind(Config);
             WeaponsEnabled = Config.Bind("Weapons", "Enabled", true,
                 "Weapon control from the pilot's seat: hold R (Y on a pad) for the weapon wheel, as the suit's tool wheel, or press " +
                 "1-4: Helm (flying), PDC, Torpedo, Rail gun.");
@@ -744,6 +742,8 @@ namespace TheExpanse
 
         private void Update()
         {
+            try { FlightControls.Frame(); }
+            catch (Exception ex) { Log.LogError("[Controls] " + ex); }
             try { ShipSetup.Tick(); SetupLog.Tick(); }
             catch (Exception ex) { Log.LogError("[Setup] " + ex); }
             try { PhysicsCostTest.Tick(); }
