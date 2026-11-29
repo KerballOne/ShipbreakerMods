@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.RegularExpressions;
 using BBI.Unity.Game;
 using NAudio.Wave;
 using UnityEngine;
@@ -44,7 +43,6 @@ namespace Themes
         {
             try
             {
-                Watch(in_eventID);
                 if (!Plugin.LoadSoundEnabled.Value) return true;
                 if (Plugin.LoadSoundEvents.Value != sIdsFrom)
                 {
@@ -82,7 +80,6 @@ namespace Themes
                 sDevice.Init(sFader, true);
                 sDevice.Play();
                 sPlaying = true;
-                Plugin.Log.LogInfo($"[LoadSound] playing '{Path.GetFileName(file)}' ({sFile.TotalTime.TotalSeconds:0.0} s) in place of the game's loading sound.");
                 return true;
             }
             catch (Exception ex)
@@ -117,49 +114,6 @@ namespace Themes
             try { sDevice?.Dispose(); } catch { }
             try { sFile?.Dispose(); } catch { }
             sDevice = null; sFile = null; sFader = null;
-        }
-
-        // ---- TEMPORARY: which events the game posts around the start of a load -------------------------------------
-        // Kept until the loading sound is confirmed replaced in game. Every event posted in the few seconds before the
-        // loading screen shows and for the first seconds it is up is logged once, by name.
-        static readonly Queue<(float at, uint id)> sRecent = new Queue<(float, uint)>();
-        static float sShownAt = -100f;
-        static readonly HashSet<uint> sLogged = new HashSet<uint>();
-        static Dictionary<uint, string>? sNames;
-        const float Before = 8f, After = 6f;
-
-        static void Watch(uint id)
-        {
-            float now = Time.unscaledTime;
-            if (now - sShownAt < After) { Log(id, now - sShownAt); return; }
-            sRecent.Enqueue((now, id));
-            while (sRecent.Count > 0 && now - sRecent.Peek().at > Before) sRecent.Dequeue();
-        }
-
-        internal static void LoadingShown()
-        {
-            sShownAt = Time.unscaledTime;
-            sLogged.Clear();
-            Plugin.Log.LogInfo("[LoadSound] loading screen shown; game sound events around it follow.");
-            foreach (var (at, id) in sRecent) Log(id, at - sShownAt);
-            sRecent.Clear();
-        }
-
-        static void Log(uint id, float when)
-        {
-            if (!sLogged.Add(id)) return;
-            if (sNames == null)
-            {
-                sNames = new Dictionary<uint, string>();
-                try
-                {
-                    var xml = File.ReadAllText(Path.Combine(Application.streamingAssetsPath, "Audio", "GeneratedSoundBanks", "Windows", "SoundbanksInfo.xml"));
-                    foreach (Match m in Regex.Matches(xml, "<Event Id=\"(\\d+)\" Name=\"([^\"]+)\""))
-                        if (uint.TryParse(m.Groups[1].Value, out uint key)) sNames[key] = m.Groups[2].Value;
-                }
-                catch { }
-            }
-            Plugin.Log.LogInfo($"[LoadSound] {when:+0.00;-0.00} s from the loading screen: '{(sNames.TryGetValue(id, out var name) ? name : id.ToString())}'{(sIds.Contains(id) ? " (replaced)" : "")}.");
         }
 
         // The file's samples at a gain that moves toward Target over FadeSeconds; Ended once the file has run out.

@@ -189,18 +189,14 @@ namespace TheExpanse
             try { air = AkSoundEngine.GetState("In_Pressurised_Area", out uint state) == AKRESULT.AK_Success && state == sPressurisedTrue; } catch { }
             sGameAir = air;
             sHoldingAir = true;
-            AKRESULT result = AKRESULT.AK_Fail;
-            try { result = AkSoundEngine.SetState("In_Pressurised_Area", "true"); } catch { }
-            Plugin.Log.LogInfo($"[Sounds] seated: the cabin is heard as pressurized while seated ({result}); the game had it {(air ? "pressurized" : "without air")}.");
+            try { AkSoundEngine.SetState("In_Pressurised_Area", "true"); } catch { }
         }
 
         internal static void Stood()
         {
             if (!sHoldingAir) return;
             sHoldingAir = false;
-            AKRESULT result = AKRESULT.AK_Fail;
-            try { result = AkSoundEngine.SetState("In_Pressurised_Area", sGameAir ? "true" : "false"); } catch { }
-            Plugin.Log.LogInfo($"[Sounds] stood up: the game's own air state put back: {(sGameAir ? "pressurized" : "without air")} ({result}).");
+            try { AkSoundEngine.SetState("In_Pressurised_Area", sGameAir ? "true" : "false"); } catch { }
         }
 
         static bool QuietPrefix(uint in_eventID, GameObject in_gameObjectID, ref uint __result)
@@ -436,9 +432,8 @@ namespace TheExpanse
                 // The weapons are heard the same whatever the room's air: the game mutes some recordings (the rail gun's,
                 // the PDC's) by the pressure where the player is, and a ship's rooms are pressurized or not at random on
                 // spawn. Set on this sound source only; the room's own sounds are left to the game.
-                AKRESULT level = AKRESULT.AK_Fail, area = AKRESULT.AK_Fail;
-                try { level = AkSoundEngine.SetRTPCValue("Pressurisation_Level", 100f, sEmitter); } catch { }
-                try { area = AkSoundEngine.SetSwitch("In_Pressurised_Area", "true", sEmitter); } catch { }
+                try { AkSoundEngine.SetRTPCValue("Pressurisation_Level", 100f, sEmitter); } catch { }
+                try { AkSoundEngine.SetSwitch("In_Pressurised_Area", "true", sEmitter); } catch { }
                 // the impact recordings (ShipHit) are silent or muffled unless a collision is hard, of a mid-weight
                 // object (its natural pitch), felt through touch
                 try
@@ -448,7 +443,6 @@ namespace TheExpanse
                     AkSoundEngine.SetRTPCValue("Touch_Transfer_Active_Physics", 100f, sEmitter);
                 }
                 catch { }
-                Plugin.Log.LogInfo($"[Sounds] the weapons' sound source is heard as pressurized: Pressurisation_Level = 100 ({level}), In_Pressurised_Area = true ({area}).");
             }
             if (sParameters!.Value != sParametersSet)
             {
@@ -476,46 +470,21 @@ namespace TheExpanse
             catch { }
         }
 
-        // Diagnostic (kept until the silent-weapons report is settled): the rail gun's recordings sit under the game's
-        // In_Pressurised_Area state. Once a second, that state and the global Pressurisation_Level are read and logged
-        // whenever they change, with whether the pilot is seated.
-        static float sNextPressureLook;
-        static string sLastPressure = "";
-        static GameObject? sProbe;
-        const uint sPressurisedTrue = 3053630529u;
-        const uint sPressurisedFalse = 2452206122u;
+        // While seated, once a second: the cabin's air state set back to pressurized if the game changed it some other
+        // way than its two events.
+        static float sNextAirLook;
+        const uint sPressurisedTrue = 3053630529u;     // the state 'true' of In_Pressurised_Area
 
-        static void WatchPressure()
+        static void HoldAir()
         {
-            if (Time.unscaledTime < sNextPressureLook) return;
-            sNextPressureLook = Time.unscaledTime + 1f;
+            if (!sHoldingAir || Time.unscaledTime < sNextAirLook) return;
+            sNextAirLook = Time.unscaledTime + 1f;
             try
             {
-                var stateResult = AkSoundEngine.GetState("In_Pressurised_Area", out uint state);
-                if (sHoldingAir && stateResult == AKRESULT.AK_Success && state != sPressurisedTrue)
-                {
-                    // changed by the game some other way than its two events: set back
-                    Plugin.Log.LogInfo("[Sounds] seated: the game set the cabin's air state another way; held at pressurized again.");
+                if (AkSoundEngine.GetState("In_Pressurised_Area", out uint state) == AKRESULT.AK_Success && state != sPressurisedTrue)
                     AkSoundEngine.SetState("In_Pressurised_Area", "true");
-                    stateResult = AkSoundEngine.GetState("In_Pressurised_Area", out state);
-                }
-                string stateText = stateResult != AKRESULT.AK_Success ? stateResult.ToString()
-                    : state == sPressurisedTrue ? "true" : state == sPressurisedFalse ? "false" : state == 748895195u ? "None" : state.ToString();
-                if (sProbe == null)
-                {
-                    sProbe = new GameObject("TheExpanse_SoundMixProbe");
-                    Object.DontDestroyOnLoad(sProbe);
-                    AkSoundEngine.RegisterGameObj(sProbe, "TheExpanse_SoundMixProbe");
-                }
-                int scope = (int)AkQueryRTPCValue.RTPCValue_GameObject;
-                var levelResult = AkSoundEngine.GetRTPCValue("Pressurisation_Level", sProbe, 0u, out float level, ref scope);
-                string levelText = levelResult == AKRESULT.AK_Success ? (level >= 99.5f ? "100" : level <= 0.5f ? "0" : "partial") : levelResult.ToString();
-                string now = $"In_Pressurised_Area={stateText}, Pressurisation_Level={levelText}";
-                if (now == sLastPressure) return;
-                sLastPressure = now;
-                Plugin.Log.LogInfo($"[Sounds] game sound pressure ({(FlightSeat.Seated ? "seated" : "on foot")}): {now}.");
             }
-            catch (System.Exception ex) { sNextPressureLook = float.MaxValue; Plugin.Log.LogWarning("[Sounds] could not read the game's sound pressure state: " + ex.Message); }
+            catch { sNextAirLook = float.MaxValue; }
         }
 
         // ---- every frame -----------------------------------------------------------------------------------------
@@ -550,7 +519,7 @@ namespace TheExpanse
         internal static void Frame()
         {
             Bind();
-            WatchPressure();
+            HoldAir();
             bool on = sEnabled!.Value && Weapons.Allowed && Time.timeScale > 0f;
             if (!on)
             {
