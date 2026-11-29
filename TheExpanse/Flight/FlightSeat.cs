@@ -182,6 +182,7 @@ namespace TheExpanse
             var stoodFacing = sBody != null ? sBody.rotation : chair.rotation;
             sSeat = chair;
             sSatAt = Time.unscaledTime;
+            WeaponSounds.Seated();
             if (sBodyCollider != null) { sColliderWasEnabled = sBodyCollider.enabled; sBodyCollider.enabled = false; }
             sDisabled.Clear();
             KeepActionsOff();
@@ -223,6 +224,7 @@ namespace TheExpanse
         static void Stand(string why)
         {
             var chair = sSeat;
+            WeaponSounds.Stood();
             Weapons.Stand();
             // the flight model first: leaving the controls parks the ship, which may move it (onto the parking sphere),
             // and the player is stood up where the ship is after that (it was left 15 km behind the parked ship)

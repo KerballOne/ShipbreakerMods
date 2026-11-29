@@ -67,6 +67,7 @@
     <label class="meta">Volume <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7"></label>
     <button id="stop">Stop</button>
     <button id="copy">Copy my picks</button>
+    <button id="clear">Clear my picks</button>
   </div>
   <div id="now"></div>
 </header>
@@ -234,6 +235,10 @@ for (const t of TABS) {
   $('tabs').append(b, ' ');
 }
 $('q').oninput = render;
+$('clear').onclick = () => {
+  if (!confirm('Clear every pick and note on every tab?')) return;
+  picks = {}; save(); render();
+};
 $('copy').onclick = () => {
   const text = picksText();
   navigator.clipboard.writeText(text || '(nothing picked)');

@@ -25,7 +25,34 @@ namespace TheExpanse
         static ConfigEntry<bool>? sEnabled;
         static ConfigEntry<float>? sVolume;
         static ConfigEntry<string>? sPdcShot, sPdcBurst, sPdcMotor, sPdcEmpty, sTorpedoEject,
-                                    sRailCharge, sRailFire, sRailReload, sRailLoad, sRailReady, sRailNoSlugs, sParameters;
+                                    sRailCharge, sRailFire, sRailReload, sRailLoad, sRailReady, sRailNoSlugs, sParameters,
+                                    sShipHit, sShipPartLost;
+        static ConfigEntry<float>? sShipHitRate;
+        static float sLastHitSound = -10f;
+
+        // Your ship hit by an enemy's round (from EnemyTurrets): one of ShipHit, at random, no more often than ShipHitsPerSecond.
+        internal static void ShipHit()
+        {
+            Bind();
+            if (!sEnabled!.Value || !FlightSeat.Seated) return;
+            float now = Time.unscaledTime;
+            if (now - sLastHitSound < 1f / Mathf.Max(1f, sShipHitRate!.Value)) return;
+            var list = Parse(sShipHit!.Value);
+            if (list.Count == 0) return;
+            sLastHitSound = now;
+            PlaceEmitter();
+            var s = list[Random.Range(0, list.Count)];
+            Start(s, s.Seconds > 0f ? s.Seconds : (s.Node != 0 ? DefaultCut : EventCut));
+        }
+
+        // A part of your ship's main structure destroyed (from ShipDamage).
+        internal static void ShipPartDestroyed()
+        {
+            Bind();
+            if (!sEnabled!.Value || !FlightSeat.Seated) return;
+            PlaceEmitter();
+            Play(sShipPartLost);
+        }
 
         static void Bind()
         {
@@ -36,7 +63,7 @@ namespace TheExpanse
             sVolume = config.Bind("Sounds", "WeaponVolume", 1f, new ConfigDescription("How loud the weapon sounds are.", new AcceptableValueRange<float>(0f, 1f)));
             sPdcShot = config.Bind("Sounds", "PdcShot", "sfx_mech_tether_launch_01:546453060:0.6",
                 "PDC: each round (at the cannons' rate of fire, however many cannons fire)." + how);
-            sPdcBurst = config.Bind("Sounds", "PdcBurst", "sfx_mech_bonesaw_cut_mechanical_D100_start_01:896862990:0.8",
+            sPdcBurst = config.Bind("Sounds", "PdcBurst", "sfx_suitInterference_hit_big_preAttack_03:939270839:0.5",
                 "PDC: runs while rounds leave the cannons (the brrrt)." + how);
             sPdcMotor = config.Bind("Sounds", "PdcMotor", "sfx_env_hoist:442042297",
                 "PDC: runs while the trigger is held (the cannons' motors)." + how);
@@ -60,6 +87,17 @@ namespace TheExpanse
                 "Rail gun: reloaded." + how);
             sRailNoSlugs = config.Bind("Sounds", "RailGunNoSlugs", "sfx_suit_beep_negative_06:340099344:0.9",
                 "Rail gun: the trigger pulled with no slugs left." + how);
+            sShipHit = config.Bind("Sounds", "ShipHit",
+                "sfx_phys_cutPiece_metal_heavy_impact_01:735308371:1.4, sfx_phys_cutPiece_metal_heavy_impact_02:48552632:1.5, " +
+                "sfx_phys_cutPiece_metal_heavy_impact_03:135272480:1.6, sfx_phys_cutPiece_metal_heavy_impact_04:791057495:1.2, " +
+                "sfx_phys_cutPiece_metal_light_impact_01:927388831:1.1, sfx_phys_cutPiece_metal_light_impact_02:413891078:1.2, " +
+                "sfx_phys_cutPiece_metal_light_impact_03:331879607:1.1, sfx_phys_cutPiece_metal_light_impact_04:521421302:1.2, " +
+                "sfx_phys_cutPiece_metal_light_impact_05:908286267:1.1",
+                "Your ship hit by an enemy turret's round: ONE of these, picked at random for each hit (at most ShipHitsPerSecond)." + how);
+            sShipHitRate = config.Bind("Sounds", "ShipHitsPerSecond", 8f,
+                new ConfigDescription("With ShipHit: at most this many hit sounds a second, however many rounds land.", new AcceptableValueRange<float>(1f, 30f)));
+            sShipPartLost = config.Bind("Sounds", "ShipPartDestroyed", "sfx_explo_bass_v2_01:468858259:1.8",
+                "A part of your ship's main structure destroyed while you are seated." + how);
             BindQuiet(config);
         }
 
@@ -134,8 +172,45 @@ namespace TheExpanse
             sBlasts.Add((at, Time.unscaledTime + Mathf.Max(0f, sQuietSeconds!.Value)));
         }
 
+        // ---- the cabin's air while seated ----------------------------------------------------------------------------
+        // The game mutes most of its sounds (the weapons' among them) by one global state, In_Pressurised_Area, which it
+        // sets from where the player is (the events state_pressurisedArea_enter / _exit). A ship's rooms are pressurized
+        // or not at random on spawn, so in a cabin without air the weapons went silent. While the pilot is seated the
+        // state is held at true: the game's own changes in that time are noted and kept back, and the last of them (or
+        // what it was on sitting down) is put back on standing up.
+        static readonly uint sPressureEnterId = AkSoundEngine.GetIDFromString("state_pressurisedArea_enter");
+        static readonly uint sPressureExitId = AkSoundEngine.GetIDFromString("state_pressurisedArea_exit");
+        static bool sHoldingAir, sGameAir;
+
+        internal static void Seated()
+        {
+            Bind();
+            bool air = false;
+            try { air = AkSoundEngine.GetState("In_Pressurised_Area", out uint state) == AKRESULT.AK_Success && state == sPressurisedTrue; } catch { }
+            sGameAir = air;
+            sHoldingAir = true;
+            AKRESULT result = AKRESULT.AK_Fail;
+            try { result = AkSoundEngine.SetState("In_Pressurised_Area", "true"); } catch { }
+            Plugin.Log.LogInfo($"[Sounds] seated: the cabin is heard as pressurized while seated ({result}); the game had it {(air ? "pressurized" : "without air")}.");
+        }
+
+        internal static void Stood()
+        {
+            if (!sHoldingAir) return;
+            sHoldingAir = false;
+            AKRESULT result = AKRESULT.AK_Fail;
+            try { result = AkSoundEngine.SetState("In_Pressurised_Area", sGameAir ? "true" : "false"); } catch { }
+            Plugin.Log.LogInfo($"[Sounds] stood up: the game's own air state put back: {(sGameAir ? "pressurized" : "without air")} ({result}).");
+        }
+
         static bool QuietPrefix(uint in_eventID, GameObject in_gameObjectID, ref uint __result)
         {
+            if (sHoldingAir && (in_eventID == sPressureEnterId || in_eventID == sPressureExitId))
+            {
+                sGameAir = in_eventID == sPressureEnterId;
+                __result = 0;
+                return false;
+            }
             if (sBlasts.Count == 0) return true;
             try
             {
@@ -358,6 +433,22 @@ namespace TheExpanse
                 sEmitter = new GameObject("TheExpanse_WeaponSounds");
                 try { AkSoundEngine.RegisterGameObj(sEmitter, "TheExpanse_WeaponSounds"); } catch { }
                 sParametersSet = "\0";
+                // The weapons are heard the same whatever the room's air: the game mutes some recordings (the rail gun's,
+                // the PDC's) by the pressure where the player is, and a ship's rooms are pressurized or not at random on
+                // spawn. Set on this sound source only; the room's own sounds are left to the game.
+                AKRESULT level = AKRESULT.AK_Fail, area = AKRESULT.AK_Fail;
+                try { level = AkSoundEngine.SetRTPCValue("Pressurisation_Level", 100f, sEmitter); } catch { }
+                try { area = AkSoundEngine.SetSwitch("In_Pressurised_Area", "true", sEmitter); } catch { }
+                // the impact recordings (ShipHit) are silent or muffled unless a collision is hard, of a mid-weight
+                // object (its natural pitch), felt through touch
+                try
+                {
+                    AkSoundEngine.SetRTPCValue("Phys_CollisionIntensity", 100f, sEmitter);
+                    AkSoundEngine.SetRTPCValue("Phys_ObjectMass", 50f, sEmitter);
+                    AkSoundEngine.SetRTPCValue("Touch_Transfer_Active_Physics", 100f, sEmitter);
+                }
+                catch { }
+                Plugin.Log.LogInfo($"[Sounds] the weapons' sound source is heard as pressurized: Pressurisation_Level = 100 ({level}), In_Pressurised_Area = true ({area}).");
             }
             if (sParameters!.Value != sParametersSet)
             {
@@ -383,6 +474,48 @@ namespace TheExpanse
                 if (sListener != null) AkSoundEngine.SetGameObjectOutputBusVolume(sEmitter, sListener, Mathf.Clamp01(sVolume!.Value));
             }
             catch { }
+        }
+
+        // Diagnostic (kept until the silent-weapons report is settled): the rail gun's recordings sit under the game's
+        // In_Pressurised_Area state. Once a second, that state and the global Pressurisation_Level are read and logged
+        // whenever they change, with whether the pilot is seated.
+        static float sNextPressureLook;
+        static string sLastPressure = "";
+        static GameObject? sProbe;
+        const uint sPressurisedTrue = 3053630529u;
+        const uint sPressurisedFalse = 2452206122u;
+
+        static void WatchPressure()
+        {
+            if (Time.unscaledTime < sNextPressureLook) return;
+            sNextPressureLook = Time.unscaledTime + 1f;
+            try
+            {
+                var stateResult = AkSoundEngine.GetState("In_Pressurised_Area", out uint state);
+                if (sHoldingAir && stateResult == AKRESULT.AK_Success && state != sPressurisedTrue)
+                {
+                    // changed by the game some other way than its two events: set back
+                    Plugin.Log.LogInfo("[Sounds] seated: the game set the cabin's air state another way; held at pressurized again.");
+                    AkSoundEngine.SetState("In_Pressurised_Area", "true");
+                    stateResult = AkSoundEngine.GetState("In_Pressurised_Area", out state);
+                }
+                string stateText = stateResult != AKRESULT.AK_Success ? stateResult.ToString()
+                    : state == sPressurisedTrue ? "true" : state == sPressurisedFalse ? "false" : state == 748895195u ? "None" : state.ToString();
+                if (sProbe == null)
+                {
+                    sProbe = new GameObject("TheExpanse_SoundMixProbe");
+                    Object.DontDestroyOnLoad(sProbe);
+                    AkSoundEngine.RegisterGameObj(sProbe, "TheExpanse_SoundMixProbe");
+                }
+                int scope = (int)AkQueryRTPCValue.RTPCValue_GameObject;
+                var levelResult = AkSoundEngine.GetRTPCValue("Pressurisation_Level", sProbe, 0u, out float level, ref scope);
+                string levelText = levelResult == AKRESULT.AK_Success ? (level >= 99.5f ? "100" : level <= 0.5f ? "0" : "partial") : levelResult.ToString();
+                string now = $"In_Pressurised_Area={stateText}, Pressurisation_Level={levelText}";
+                if (now == sLastPressure) return;
+                sLastPressure = now;
+                Plugin.Log.LogInfo($"[Sounds] game sound pressure ({(FlightSeat.Seated ? "seated" : "on foot")}): {now}.");
+            }
+            catch (System.Exception ex) { sNextPressureLook = float.MaxValue; Plugin.Log.LogWarning("[Sounds] could not read the game's sound pressure state: " + ex.Message); }
         }
 
         // ---- every frame -----------------------------------------------------------------------------------------
@@ -417,6 +550,7 @@ namespace TheExpanse
         internal static void Frame()
         {
             Bind();
+            WatchPressure();
             bool on = sEnabled!.Value && Weapons.Allowed && Time.timeScale > 0f;
             if (!on)
             {
