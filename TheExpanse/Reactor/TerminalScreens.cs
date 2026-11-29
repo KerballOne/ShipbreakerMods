@@ -48,7 +48,8 @@ namespace TheExpanse
         static float sNextDraw;
         static int sFrame;
         static float sNextSecond;
-        static Vector3 sDorsal, sStarboard;     // world directions for the diagram's up and right
+        static Vector3 sDorsal, sStarboard;     // world directions for the diagram's up and right, at setup
+        static Vector3 sDorsalLocal, sStarboardLocal;   // the same in the core's frame (for the injector dots)
         static readonly Vector3[] sInjectorDir = new Vector3[8];
 
         internal static bool Available => sScreens.Count > 0;
@@ -104,6 +105,10 @@ namespace TheExpanse
             sDorsal = Vector3.ProjectOnPlane(dorsal, nose).normalized;
             if (sDorsal.sqrMagnitude < 0.5f) sDorsal = Vector3.ProjectOnPlane(root.up, nose).normalized;
             sStarboard = Vector3.Cross(sDorsal, nose).normalized;
+            // The same two in the core's own frame: the injectors are drawn from core-frame directions, so the diagram
+            // stays right when the ship turns (flight, ship roll).
+            sDorsalLocal = core.transform.InverseTransformDirection(sDorsal);
+            sStarboardLocal = core.transform.InverseTransformDirection(sStarboard);
             foreach (var t in chosen) Attach(t, center, down);
         }
 
@@ -115,7 +120,8 @@ namespace TheExpanse
             return sign * (c == 'X' ? Vector3.right : c == 'Y' ? Vector3.up : Vector3.forward);
         }
 
-        internal static void SetInjector(int i, Vector3 worldDirection) { if (i >= 0 && i < 8) sInjectorDir[i] = worldDirection; }
+        // An injector's direction from the ball, in the core's frame.
+        internal static void SetInjector(int i, Vector3 coreDirection) { if (i >= 0 && i < 8) sInjectorDir[i] = coreDirection; }
 
         static void Attach(Transform terminal, Vector3 center, Vector3 down)
         {
@@ -383,7 +389,7 @@ namespace TheExpanse
         {
             var d = sInjectorDir[i];
             // seen from the engineering deck, looking aft: dorsal up, starboard on the left
-            float x = -Vector3.Dot(d, sStarboard), y = Vector3.Dot(d, sDorsal), len = Mathf.Sqrt(x * x + y * y);
+            float x = -Vector3.Dot(d, sStarboardLocal), y = Vector3.Dot(d, sDorsalLocal), len = Mathf.Sqrt(x * x + y * y);
             if (len < 1e-4f) return (RingCX, RingCY);
             return (RingCX + Mathf.RoundToInt(x / len * r), RingCY + Mathf.RoundToInt(y / len * r));
         }
@@ -523,7 +529,7 @@ namespace TheExpanse
         static float AngleOf(int i)
         {
             var d = sInjectorDir[i];
-            return Mathf.Atan2(Vector3.Dot(d, sDorsal), -Vector3.Dot(d, sStarboard));
+            return Mathf.Atan2(Vector3.Dot(d, sDorsalLocal), -Vector3.Dot(d, sStarboardLocal));
         }
 
         // Resonance: the core's beat as a bright wave and the others' waves off it, scrolling a step a second; the ring

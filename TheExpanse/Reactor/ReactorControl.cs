@@ -1182,7 +1182,8 @@ namespace TheExpanse
             for (int i = 0; i < Count; i++)
             {
                 sConnectedNow[i] = sInjectors[i] != null && Connected(i);
-                if (sInjectors[i] != null) TerminalScreens.SetInjector(i, sCore.transform.TransformPoint(sInjectors[i].LocalSlot) - center);
+                // in the core's frame, so the diagram stays right when the ship turns
+                if (sInjectors[i] != null) TerminalScreens.SetInjector(i, sCore.transform.InverseTransformDirection(sCore.transform.TransformPoint(sInjectors[i].LocalSlot) - center));
             }
             TerminalScreens.Tick(new TerminalScreens.State
             {
