@@ -88,7 +88,7 @@ namespace TheExpanse
             const string how = " A list of 'name:number' (one recording), 'name:number:seconds' or a game sound event name, separated by commas; empty = silent.";
             sPulseSound = config.Bind("Reactor", "PulseSound", "sfx_player_impact_hard_06:840113691:1",
                 "Played at the height of each pulse of the plasma." + how);
-            sPulseLead = config.Bind("Reactor", "PulseSoundLead", 0f, new BepInEx.Configuration.ConfigDescription(
+            sPulseLead = config.Bind("Reactor", "PulseSoundLead", 0.4f, new BepInEx.Configuration.ConfigDescription(
                 "Seconds the pulse sound starts before the core's peak (where the core is brightest and the handle lights step). " +
                 "Raise it if the sound is heard after the peak; a negative value plays it later.",
                 new BepInEx.Configuration.AcceptableValueRange<float>(-1f, 1f)));

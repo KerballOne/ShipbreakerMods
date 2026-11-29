@@ -99,35 +99,30 @@ namespace TheExpanse
                 new HarmonyLib.Harmony(PluginInfo.PLUGIN_GUID + ".sounds").Patch(original, prefix: new HarmonyLib.HarmonyMethod(typeof(WeaponSounds), nameof(QuietPrefix)));
             }
             catch (System.Exception ex) { Plugin.Log.LogWarning("[Sounds] could not hook the sound engine: torpedo blasts are not quieted (" + ex.Message + ")."); }
-            // Control's "explosion detected" line and its text: the game's speech controller answers every explosion
-            // effect's GenericExplosionEvent with it (LynxSpeechEventController.OnGenericExplosionEvent).
+            // Control's "explosion detected" line and its text come through the speech controller's RequestSpeech (asked by
+            // TriggerableAudioTableAction.TriggerSpeech): every line it is asked for is held back for QuietSeconds after a
+            // torpedo's blast.
             try
             {
-                var speech = HarmonyLib.AccessTools.Method(typeof(BBI.Unity.Game.LynxSpeechEventController), "OnGenericExplosionEvent");
-                if (speech == null) { Plugin.Log.LogWarning("[Sounds] the speech controller's explosion handler was not found: Control still announces torpedo blasts."); return; }
-                new HarmonyLib.Harmony(PluginInfo.PLUGIN_GUID + ".sounds").Patch(speech, prefix: new HarmonyLib.HarmonyMethod(typeof(WeaponSounds), nameof(SpeechPrefix)));
+                var request = HarmonyLib.AccessTools.Method(typeof(BBI.Unity.Game.LynxSpeechEventController), "RequestSpeech");
+                if (request == null) { Plugin.Log.LogWarning("[Sounds] the speech controller's RequestSpeech was not found: Control still announces torpedo blasts."); return; }
+                new HarmonyLib.Harmony(PluginInfo.PLUGIN_GUID + ".sounds").Patch(request, prefix: new HarmonyLib.HarmonyMethod(typeof(WeaponSounds), nameof(RequestSpeechPrefix)));
             }
             catch (System.Exception ex) { Plugin.Log.LogWarning("[Sounds] could not hook the speech controller: Control still announces torpedo blasts (" + ex.Message + ")."); }
         }
 
-        static bool sSpeechLogged;
+        static float sLastBlast = -100f;
 
-        // false = Control says nothing about this explosion: it is a torpedo's, a moment ago, near where it went off.
-        static bool SpeechPrefix(BBI.Unity.Game.GenericExplosionEvent ev)
+        // false = Control says nothing: a torpedo went off a moment ago.
+        static bool RequestSpeechPrefix()
         {
             try
             {
-                if (ev == null || sBlasts.Count == 0 || sQuiet == null || !sQuiet.Value) return true;
-                float now = Time.unscaledTime;
-                foreach (var blast in sBlasts)
-                {
-                    if (now >= blast.until || Vector3.Distance(ev.Position, blast.at) > sQuietRadius!.Value) continue;
-                    if (!sSpeechLogged) { sSpeechLogged = true; Plugin.Log.LogInfo("[Sounds] Control's explosion announcement held back for a torpedo blast."); }
-                    return false;
-                }
+                if (sQuiet == null || !sQuiet.Value) return true;
+                float since = Time.unscaledTime - sLastBlast;
+                return since < 0f || since > Mathf.Max(0f, sQuietSeconds!.Value);
             }
-            catch { }
-            return true;
+            catch { return true; }
         }
 
         // A torpedo went off there (from Torpedo).
@@ -135,6 +130,7 @@ namespace TheExpanse
         {
             Bind();
             if (!sQuiet!.Value) return;
+            sLastBlast = Time.unscaledTime;
             sBlasts.Add((at, Time.unscaledTime + Mathf.Max(0f, sQuietSeconds!.Value)));
         }
 
