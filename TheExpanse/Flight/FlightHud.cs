@@ -488,6 +488,15 @@ namespace TheExpanse
                 float left = Ammo.PdcFraction(name);
                 var c = left <= 0f ? AmmoGray : left > 0.5f ? AmmoGreen : left >= 0.2f ? AmmoYellow : AmmoRed;
                 c.a = turret!.State == TurretState.OnTarget ? 1f : turret.State == TurretState.Tracking ? 0.6f : 0.3f;
+                // heat: flashing when hot (4 a second), fast when overheated (10 a second); dim while cooling down
+                int heat = PdcFire.HeatFlash(name);
+                if (heat > 0)
+                {
+                    float rate = heat == 2 ? 10f : 4f;
+                    if (Mathf.Repeat(Time.unscaledTime * rate, 1f) >= 0.5f) c.a = 0.08f;
+                    else c.a = 1f;
+                }
+                else if (PdcFire.IsCooling(name)) c.a *= 0.5f;
                 image.color = c;
             }
         }
@@ -692,6 +701,10 @@ namespace TheExpanse
             var lootLayer = new GameObject("LootMarkers", typeof(RectTransform));
             lootLayer.transform.SetParent(sCanvas.transform, false);
             sLootLayer = (RectTransform)lootLayer.transform;
+            // half see-through: the hexagons, their numbers and shadows together
+            var lootGroup = lootLayer.AddComponent<CanvasGroup>();
+            lootGroup.alpha = 0.5f;
+            lootGroup.interactable = lootGroup.blocksRaycasts = false;
             sLootLayer.anchorMin = Vector2.zero; sLootLayer.anchorMax = Vector2.one;
             sLootLayer.offsetMin = sLootLayer.offsetMax = Vector2.zero;
             // setup mode: what is placed and the keys, one per line in the top left corner, under the HAB / SHIP / G

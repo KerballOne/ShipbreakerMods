@@ -134,6 +134,7 @@ namespace TheExpanse
         internal static ConfigEntry<bool> WeaponsEnabled = null!;
         internal static ConfigEntry<float> WeaponsAimSpeed = null!, WeaponsPdcSlewRate = null!, WeaponsPdcRange = null!;
         internal static ConfigEntry<float> WeaponsPdcRate = null!, WeaponsPdcMuzzleSpeed = null!, WeaponsPdcHeatPerRound = null!;
+        internal static ConfigEntry<float> WeaponsPdcOverheatSeconds = null!, WeaponsPdcWarnSeconds = null!, WeaponsPdcCooldown = null!, WeaponsPdcOverheatCooldown = null!;
         internal static ConfigEntry<float> WeaponsRailGunCharge = null!, WeaponsRailGunCooldown = null!, WeaponsRailGunRange = null!, WeaponsRailGunHeat = null!,
             WeaponsRailGunPush = null!, WeaponsRailGunGlowSize = null!, WeaponsRailGunBeamSeconds = null!, WeaponsRailGunBlastSize = null!, WeaponsRailGunBeamDelay = null!, WeaponsRailGunBlastSpeed = null!, WeaponsRailGunRecoil = null!;
         internal static ConfigEntry<string> WeaponsRailGunBlastAxis = null!;
@@ -148,6 +149,7 @@ namespace TheExpanse
         internal static ConfigEntry<bool> StationLoot = null!;
         internal static ConfigEntry<float> StationLootChance = null!, StationCarveSize = null!;
         internal static ConfigEntry<bool> StationLootCopies = null!, StationScannerMarkers = null!;
+        internal static ConfigEntry<string> StationExtraTargets = null!;
         internal static ConfigEntry<string> WeaponsTorpedoHatchPin = null!;
         internal static ConfigEntry<bool> SpaceLimits = null!;
         internal static ConfigEntry<float> SpaceWorkAreaMultiplier = null!;
@@ -478,6 +480,14 @@ namespace TheExpanse
                 "PDC and torpedo modes: how fast the right stick moves the aim cursor, in degrees per second.");
             WeaponsPdcSlewRate = Config.Bind("Weapons", "PdcSlewRate", 120f,
                 "How fast the PDC turrets turn and raise their barrels, in degrees per second.");
+            WeaponsPdcOverheatSeconds = Config.Bind("Weapons", "PdcOverheatSeconds", 6f,
+                "A PDC firing without a break this many seconds overheats: its square flashes fast and it is out for PdcOverheatCooldown. 0 = never overheats.");
+            WeaponsPdcWarnSeconds = Config.Bind("Weapons", "PdcWarnSeconds", 4f,
+                "After this many seconds of firing without a break, the PDC's square flashes as a warning.");
+            WeaponsPdcCooldown = Config.Bind("Weapons", "PdcCooldown", 2f,
+                "A PDC that stops firing while its square flashes (past PdcWarnSeconds, trigger let go or off target) cools down this many seconds before it fires again. Stopped sooner, it waits for nothing: its heat drains as fast as it built up.");
+            WeaponsPdcOverheatCooldown = Config.Bind("Weapons", "PdcOverheatCooldown", 6f,
+                "An overheated PDC cools down this many seconds before it fires again.");
             WeaponsPdcRate = Config.Bind("Weapons", "PdcRate", 20f,
                 "Rounds a second from each PDC on target while RT (left mouse button) is held. Every third is a tracer.");
             WeaponsPdcMuzzleSpeed = Config.Bind("Weapons", "PdcMuzzleSpeed", 1000f,
@@ -532,6 +542,8 @@ namespace TheExpanse
                 "Loot is copied from the collectibles the ship has (no limit). Off: the ship's own loose collectibles are moved out instead (each once).");
             StationScannerMarkers = Config.Bind("Stations", "ScannerMarkers", true,
                 "With the suit's scanner on in Objects mode, spilled loot is marked on the HUD (a green hexagon with how many and how far).");
+            StationExtraTargets = Config.Bind("Stations", "ExtraTargets", "PRF_Polaris_Event, PRF_Village/PRF_Village_02/PRF_VillageSpaceShips",
+                "More scene objects that can be shot apart like the salvage stations, comma-separated scene paths (\"Root\" or \"Root/Child/...\"). The log's scene survey lists the candidates.");
             StationCarveSize = Config.Bind("Stations", "CarveSize", 40f,
                 "The bay's frame stays put when it breaks: a box this many meters across around the hit is broken out of it (and flies apart); the rest stays standing.");
             StationShatterCuts = Config.Bind("Stations", "ShatterCuts", 3,

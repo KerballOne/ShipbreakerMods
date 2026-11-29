@@ -27,9 +27,35 @@ namespace TheExpanse
             internal Renderer Renderer = null!;
             internal float Health, Max, Size;
             internal bool Broken;
+            internal bool Wreck;                        // broken off whole and drifting: the next break blows it apart
             internal Vector3 Velocity, Spin;
             internal bool Batched;
             internal bool Anchored;                     // a chunk of the bay frame left standing: it never drifts
+            internal TargetKind Kind;
+            internal Transform? Ship;                   // a village ship: its own node (detached when first hit)
+            internal Transform? Carrier;                // the Polaris: its moving root (debris and loot take its speed)
+        }
+
+        // Station: a salvage station (as before). Mover: a small ship flying a path (stops dead when first hit).
+        // Carrier: a big ship flying on (only the area hit breaks out; debris and loot leave at its speed).
+        internal enum TargetKind { Station, Mover, Carrier }
+
+        // the moving roots' speeds, measured each frame
+        static readonly Dictionary<Transform, (Vector3 last, Vector3 velocity)> sCarriers = new Dictionary<Transform, (Vector3, Vector3)>();
+        static readonly HashSet<Transform> sStopped = new HashSet<Transform>();
+
+        static Vector3 CarrierVelocity(Piece p) =>
+            p.Carrier != null && sCarriers.TryGetValue(p.Carrier, out var c) ? c.velocity : Vector3.zero;
+
+        // A village ship hit for the first time: off its path, where it is, and its animation stopped.
+        static void StopShip(Piece p)
+        {
+            var ship = p.Ship;
+            if (ship == null || !sStopped.Add(ship)) return;
+            ship.SetParent(null, true);
+            foreach (var a in ship.GetComponentsInChildren<Animator>(true)) a.enabled = false;
+            foreach (var a in ship.GetComponentsInChildren<Animation>(true)) a.enabled = false;
+            Plugin.Log.LogInfo($"[Stations] '{ship.name}' hit: stopped where it is.");
         }
 
         const string ExplosionGuid = "c620190dd56b9b64badf8501cd8939ef";    // FX_Explosion_ReactorCore
@@ -50,6 +76,10 @@ namespace TheExpanse
             sNextLook = 0f;
             sDone.Clear();
             sFirstLook = -1f;
+            sSurveyed = false;
+            sCarriers.Clear();
+            sMissing.Clear();
+            sStopped.Clear();
         }
 
         // Every frame (LateUpdate): set the stations up once they are there; move the broken pieces.
@@ -59,6 +89,14 @@ namespace TheExpanse
             if (!sSetUp && Time.unscaledTime >= sNextLook) { sNextLook = Time.unscaledTime + 5f; SetUp(); }
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
+            // the moving targets' speeds (for what breaks off them)
+            if (sCarriers.Count > 0)
+                foreach (var root in new List<Transform>(sCarriers.Keys))
+                {
+                    if (root == null) { sCarriers.Remove(root!); continue; }
+                    var c = sCarriers[root];
+                    sCarriers[root] = (root.position, (root.position - c.last) / dt);
+                }
             foreach (var p in sDrifting)
             {
                 if (p.T == null) continue;
@@ -72,20 +110,128 @@ namespace TheExpanse
         static float sFirstLook = -1f;
         const int Expected = 4;
 
+        static void Kinematic(Transform t)
+        {
+            var body = t.GetComponent<Rigidbody>();
+            if (body == null) body = t.gameObject.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+        }
+
+        // A village ship's own node: the top "BGShip..." below the target (under its pather), or the piece's own top
+        // node below the target.
+        static Transform? ShipNode(Transform piece, Transform target)
+        {
+            Transform? ship = null, top = null;
+            for (var t = piece; t != null && t != target; t = t.parent)
+            {
+                if (t.name.StartsWith("BGShip", System.StringComparison.OrdinalIgnoreCase)) ship = t;
+                top = t;
+            }
+            return ship ?? top;
+        }
+
+        static string Owner(Piece p) => p.Station == null ? "?" : p.Station.parent != null ? p.Station.parent.name : p.Station.name;
+
+        // The other targets ([Stations] ExtraTargets): scene paths, "Root" or "Root/Child/...", the root matched by its
+        // exact name (so the Hab's copies, "..._HAB", are left alone).
+        static List<(Transform target, string name)> ExtraTargets(List<Transform> roots)
+        {
+            var list = new List<(Transform, string)>();
+            foreach (var entry in Plugin.StationExtraTargets.Value.Split(','))
+            {
+                string path = entry.Trim();
+                if (path.Length == 0) continue;
+                int slash = path.IndexOf('/');
+                string rootName = slash < 0 ? path : path.Substring(0, slash);
+                bool found = false;
+                foreach (var root in roots)
+                {
+                    if (root.name != rootName && root.name != rootName + "(Clone)") continue;
+                    var t = slash < 0 ? root : root.Find(path.Substring(slash + 1));
+                    // not at that exact path: the last name anywhere under the root (the levels differ in between)
+                    if (t == null && slash >= 0) t = Descendant(root, path.Substring(path.LastIndexOf('/') + 1));
+                    if (t != null) { list.Add((t, path)); found = true; }
+                }
+                if (!found) sMissing.Add(path); else sMissing.Remove(path);
+            }
+            return list;
+        }
+
+        static readonly HashSet<string> sMissing = new HashSet<string>();
+
+        static Transform? Descendant(Transform root, string name)
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == name || t.name == name + "(Clone)") return t;
+            return null;
+        }
+
+        static bool sSurveyed;
+
+        // Once: every scene root with meshes, its size and distance from the bay, to name new targets by.
+        static void Survey(List<Transform> roots)
+        {
+            if (sSurveyed) return;
+            sSurveyed = true;
+            var lines = new List<(float d, string text)>();
+            foreach (var root in roots)
+            {
+                if (root.name == "Work") continue;
+                var renderers = root.GetComponentsInChildren<MeshRenderer>(false);
+                if (renderers.Length == 0) continue;
+                var b = renderers[0].bounds;
+                foreach (var r in renderers) b.Encapsulate(r.bounds);
+                float d = b.center.magnitude;
+                lines.Add((d, $"{root.name}: {renderers.Length} mesh(es), {b.size.x:0} x {b.size.y:0} x {b.size.z:0} m, {d:0} m out"));
+                // its children with meshes, one level down
+                foreach (Transform child in root)
+                {
+                    var cr = child.GetComponentsInChildren<MeshRenderer>(false);
+                    if (cr.Length == 0 || cr.Length == renderers.Length) continue;
+                    var cb = cr[0].bounds;
+                    foreach (var r in cr) cb.Encapsulate(r.bounds);
+                    lines.Add((d + 0.001f, $"    {root.name}/{child.name}: {cr.Length} mesh(es), {cb.size.x:0} x {cb.size.y:0} x {cb.size.z:0} m, {cb.center.magnitude:0} m out"));
+                }
+            }
+            lines.Sort((a, c) => a.d.CompareTo(c.d));
+            var text = new List<string>();
+            foreach (var l in lines) text.Add(l.text);
+            Plugin.Log.LogInfo("[Stations] scene survey (roots with visible meshes, nearest first):\n" + string.Join("\n", text));
+        }
+
         static void SetUp()
         {
             if (sFirstLook < 0f) sFirstLook = Time.unscaledTime;
             int pieces = 0, batched = 0, shaped = 0;
             var names = new List<string>();
-            foreach (var root in SceneLookup.Roots())
+            var roots = new List<Transform>(SceneLookup.Roots());
+            if (Plugin.SpaceDebugPrint.Value) Survey(roots);
+            var targets = new List<(Transform target, Transform station, string name)>();
+            foreach (var root in roots)
             {
                 if (!root.name.StartsWith("PRF_CampaingAct1_SupportStation") || root.name.Contains("Hab")) continue;
                 var station = root.Find("PRF_SupportStation_01");
-                if (station == null || sDone.Contains(station)) continue;
+                if (station != null) targets.Add((root, station, root.name));
+            }
+            var extras = ExtraTargets(roots);
+            foreach (var (t, name) in extras) targets.Add((t, t, name));
+            int expected = Expected + Plugin.StationExtraTargets.Value.Split(',').Length;
+            foreach (var (root, station, name) in targets)
+            {
+                if (sDone.Contains(station)) continue;
                 sDone.Add(station);
-                names.Add(root.name);
+                names.Add(name);
+                var kind = root == station ? (name.Contains("Polaris") ? TargetKind.Carrier : TargetKind.Mover) : TargetKind.Station;
+                // a moving target's colliders ride one kinematic body (moved as one, not re-inserted as static ones):
+                // the Polaris as a whole, each village ship on its own
+                if (kind == TargetKind.Carrier)
+                {
+                    Kinematic(root);
+                    sCarriers[root] = (root.position, Vector3.zero);
+                }
                 // the whole station: the bay with its barge, jacks and crates, and the stripped ship beside it
-                // (Narrative_MackerelShelledOut_PREFAB)
+                // (Narrative_MackerelShelledOut_PREFAB); or the whole of an extra target
                 foreach (var renderer in root.GetComponentsInChildren<MeshRenderer>(true))
                 {
                     var filter = renderer.GetComponent<MeshFilter>();
@@ -112,16 +258,33 @@ namespace TheExpanse
                     }
                     float size = renderer.bounds.size.magnitude;
                     float health = Mathf.Max(1f, Plugin.StationHealth.Value) * Mathf.Clamp(size / 50f, 0.3f, 6f);
-                    sPieces[collider] = new Piece { T = go.transform, Station = station, Renderer = renderer, Health = health, Max = health, Size = size, Batched = renderer.isPartOfStaticBatch };
+                    var piece = new Piece { T = go.transform, Station = station, Renderer = renderer, Health = health, Max = health, Size = size, Batched = renderer.isPartOfStaticBatch, Kind = kind };
+                    if (kind == TargetKind.Carrier) { piece.Carrier = root; piece.Anchored = true; }      // only the area hit breaks out
+                    if (kind == TargetKind.Mover)
+                    {
+                        piece.Ship = ShipNode(go.transform, root);
+                        if (piece.Ship != null) Kinematic(piece.Ship);
+                    }
+                    sPieces[collider] = piece;
                     pieces++;
                     if (renderer.isPartOfStaticBatch) batched++;
                 }
             }
             if (names.Count > 0)
-                Plugin.Log.LogInfo($"[Stations] {string.Join(", ", names)} made destructible ({sDone.Count} of {Expected} now): {pieces} piece(s), " +
+                Plugin.Log.LogInfo($"[Stations] {string.Join(", ", names)} made destructible ({sDone.Count} of {expected} now): {pieces} piece(s), " +
                                    $"{shaped} with their real shape, {pieces - shaped} with a box" +
                                    (batched > 0 ? $", {batched} statically batched (those can only vanish, not drift)" : "") + ".");
-            if (sDone.Count >= Expected || Time.unscaledTime - sFirstLook > 120f) sSetUp = true;
+            if (sDone.Count >= expected || Time.unscaledTime - sFirstLook > 120f)
+            {
+                sSetUp = true;
+                if (sMissing.Count > 0)
+                {
+                    // what is there instead: the scene roots, to name the target by
+                    var rootNames = new List<string>();
+                    foreach (var r in roots) rootNames.Add(r.name);
+                    Plugin.Log.LogWarning($"[Stations] extra target(s) not found: {string.Join(", ", sMissing)}. Scene roots: {string.Join(", ", rootNames)}.");
+                }
+            }
         }
 
         static Bounds LocalBox(Renderer renderer)
@@ -148,6 +311,7 @@ namespace TheExpanse
         internal static bool Pierce(Collider? c, Vector3 point, Vector3 dir)
         {
             if (c == null || !sPieces.TryGetValue(c, out var piece)) return false;
+            StopShip(piece);
             if (!piece.Broken && piece.T != null) Break(piece, point, dir);
             return true;
         }
@@ -164,6 +328,7 @@ namespace TheExpanse
         static void Damage(Piece p, float damage, Vector3 point, Vector3 dir)
         {
             if (p.Broken || p.T == null || damage <= 0f) return;
+            StopShip(p);
             p.Health -= damage;
             // a hit that takes a tenth or more of what it can take shows: a small blast where it struck
             if (damage >= p.Max * 0.1f && p.Health > 0f) Boom(point, Mathf.Clamp(p.Size / 150f, 0.3f, 2f));
@@ -175,12 +340,24 @@ namespace TheExpanse
         {
             p.Broken = true;
             Boom(point, Mathf.Clamp(p.Size / 25f, 0.5f, 8f));
+            if (p.Wreck)
+            {
+                // a piece already broken off whole (its mesh can't be cut), shot to pieces now: it blows apart
+                Boom(p.Renderer != null ? p.Renderer.bounds.center : p.T.position, Mathf.Clamp(p.Size / 15f, 1f, 10f));
+                try { StationLoot.OnBroken(p.T.name, point - dir.normalized * 2f, -dir.normalized, p.Kind != TargetKind.Station, p.Velocity); }
+                catch (System.Exception ex) { Plugin.Log.LogWarning("[Stations] loot: " + ex.Message); }
+                p.T.gameObject.SetActive(false);
+                sDrifting.Remove(p);
+                Plugin.Log.LogInfo($"[Stations] wreck '{p.T.name}' of '{Owner(p)}' blown apart.");
+                return;
+            }
             try
             {
                 // spilled on the hit side, drifting out of the wreck
                 var lootMiddle = p.Renderer != null ? p.Renderer.bounds.center : p.T.position;
                 var outOf = (point - lootMiddle).sqrMagnitude > 0.01f ? (point - lootMiddle).normalized : -dir.normalized;
-                StationLoot.OnBroken(p.T.name, point - dir.normalized * 2f, outOf);
+                // the extra targets (village ships, the Polaris) spill from any piece; the Polaris's loot leaves at its speed
+                StationLoot.OnBroken(p.T.name, point - dir.normalized * 2f, outOf, p.Kind != TargetKind.Station, CarrierVelocity(p));
             }
             catch (System.Exception ex) { Plugin.Log.LogWarning("[Stations] loot: " + ex.Message); }
             // the bay frame going puts the station's sparks out
@@ -195,7 +372,7 @@ namespace TheExpanse
                 var r = p.T.GetComponent<Renderer>();
                 if (r != null) r.forceRenderingOff = true;
                 foreach (var c in p.T.GetComponents<Collider>()) c.enabled = false;
-                Plugin.Log.LogInfo($"[Stations] '{p.T.name}' of '{p.Station.parent.name}' destroyed (batched: hidden).");
+                Plugin.Log.LogInfo($"[Stations] '{p.T.name}' of '{Owner(p)}' destroyed (batched: hidden).");
                 return;
             }
             // the bay's frame itself (the biggest piece by far) is too massive to be shoved: if it can't be cut, it stays
@@ -205,7 +382,7 @@ namespace TheExpanse
             if (Shatter(p, point, dir)) return;
             if (massive)
             {
-                Plugin.Log.LogInfo($"[Stations] '{p.T.name}' of '{p.Station.parent.name}' destroyed ({p.Max:0} health, {p.Size:0} m): too massive to move, it stays.");
+                Plugin.Log.LogInfo($"[Stations] '{p.T.name}' of '{Owner(p)}' destroyed ({p.Max:0} health, {p.Size:0} m): too massive to move, it stays.");
                 return;
             }
             // else it breaks off whole and drifts: pushed away from the hit, turning slowly; the bigger, the slower
@@ -216,7 +393,11 @@ namespace TheExpanse
             p.Velocity = (away * 0.6f + dir.normalized * 0.4f).normalized * speed * Random.Range(0.7f, 1.3f);
             p.Spin = Random.onUnitSphere * Random.Range(8f, 25f) * Mathf.Clamp(50f / Mathf.Max(1f, p.Size), 0.3f, 2f);
             sDrifting.Add(p);
-            Plugin.Log.LogInfo($"[Stations] '{p.T.name}' of '{p.Station.parent.name}' destroyed ({p.Max:0} health, {p.Size:0} m): breaks off at {p.Velocity.magnitude:0.0} m/s.");
+            // still a target as it drifts: half its health again, then it blows apart
+            p.Wreck = true;
+            p.Broken = false;
+            p.Health = p.Max * 0.5f;
+            Plugin.Log.LogInfo($"[Stations] '{p.T.name}' of '{Owner(p)}' destroyed ({p.Max:0} health, {p.Size:0} m): breaks off at {p.Velocity.magnitude:0.0} m/s (can be shot apart).");
         }
 
         // ---- shattering ------------------------------------------------------------------------------------------
@@ -358,7 +539,7 @@ namespace TheExpanse
                     flying++;
                 }
                 p.T.gameObject.SetActive(false);
-                Plugin.Log.LogInfo($"[Stations] '{p.T.name}' of '{p.Station.parent.name}' destroyed ({p.Max:0} health, {p.Size:0} m): " +
+                Plugin.Log.LogInfo($"[Stations] '{p.T.name}' of '{Owner(p)}' destroyed ({p.Max:0} health, {p.Size:0} m): " +
                                    (anchored ? $"a {Plugin.StationCarveSize.Value:0} m piece broke out into {flying} chunk(s), {stayed} part(s) of it left standing (they can be shot again)."
                                              : $"shattered into {flying} chunk(s)."));
                 return true;
@@ -379,6 +560,8 @@ namespace TheExpanse
             var go = new GameObject(p.T.name.Replace("_Chunk", "").Replace("_Left", "") + "_Left");
             go.transform.SetPositionAndRotation(p.T.position, p.T.rotation);
             go.transform.localScale = p.T.lossyScale;
+            // it stays with what carried the piece (the Polaris flies on with it)
+            if (p.T.parent != null) go.transform.SetParent(p.T.parent, true);
             go.AddComponent<MeshFilter>().sharedMesh = m;
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterials = materials;
@@ -386,7 +569,8 @@ namespace TheExpanse
             mc.sharedMesh = m;
             float size = Vector3.Scale(m.bounds.size, go.transform.lossyScale).magnitude;
             float health = Mathf.Max(1f, Plugin.StationHealth.Value) * Mathf.Clamp(size / 50f, 0.3f, 6f);
-            sPieces[mc] = new Piece { T = go.transform, Station = p.Station, Renderer = r, Health = health, Max = health, Size = size, Anchored = true };
+            sPieces[mc] = new Piece { T = go.transform, Station = p.Station, Renderer = r, Health = health, Max = health, Size = size, Anchored = true,
+                                      Kind = p.Kind, Ship = p.Ship, Carrier = p.Carrier };
             return true;
         }
 
@@ -413,7 +597,7 @@ namespace TheExpanse
             sDrifting.Add(new Piece
             {
                 T = pivot, Station = p.Station, Renderer = r, Broken = true, Size = Vector3.Scale(chunkMesh.bounds.size, p.T.lossyScale).magnitude,
-                Velocity = (away * 0.7f + dir.normalized * 0.3f).normalized * speed * Random.Range(0.6f, 1.4f),
+                Velocity = (away * 0.7f + dir.normalized * 0.3f).normalized * speed * Random.Range(0.6f, 1.4f) + CarrierVelocity(p),
                 Spin = Random.onUnitSphere * Random.Range(10f, 40f),
             });
         }

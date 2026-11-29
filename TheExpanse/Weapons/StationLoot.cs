@@ -113,9 +113,10 @@ namespace TheExpanse
             pieceName.Contains("Crate") || pieceName.StartsWith("Narrative_Beat_Ship")
             || (pieceName.StartsWith("SM_Bay_GenericBackground_V01") && !pieceName.Contains("Barge") && !pieceName.Contains("Jax"));
 
-        internal static void OnBroken(string pieceName, Vector3 at, Vector3 away)
+        // anyPiece: every piece of it spills (the village ships, the Polaris); inherit: the speed of what it broke off
+        internal static void OnBroken(string pieceName, Vector3 at, Vector3 away, bool anyPiece = false, Vector3 inherit = default)
         {
-            if (!Plugin.StationLoot.Value || !Drops(pieceName) || sKinds.Count == 0) return;
+            if (!Plugin.StationLoot.Value || !(anyPiece || Drops(pieceName)) || sKinds.Count == 0) return;
             if (Random.value >= Mathf.Clamp01(Plugin.StationLootChance.Value)) return;
             int count = Random.Range(1, Mathf.Max(1, Plugin.StationLootMax.Value) + 1);
             var names = new List<string>();
@@ -123,7 +124,7 @@ namespace TheExpanse
             {
                 var kind = Pick();
                 if (kind == null) break;
-                if (Spill(kind, at + Random.insideUnitSphere * 3f, (away + Random.insideUnitSphere * 0.5f).normalized)) names.Add(kind.Label);
+                if (Spill(kind, at + Random.insideUnitSphere * 3f, (away + Random.insideUnitSphere * 0.5f).normalized, inherit)) names.Add(kind.Label);
             }
             if (names.Count > 0) Plugin.Log.LogInfo($"[Stations] '{pieceName}' spilled {names.Count} at {at}: {string.Join(", ", names)}.");
         }
@@ -143,7 +144,7 @@ namespace TheExpanse
             return live.Count > 0 ? live[live.Count - 1] : null;
         }
 
-        static bool Spill(Kind kind, Vector3 at, Vector3 away)
+        static bool Spill(Kind kind, Vector3 at, Vector3 away, Vector3 inherit)
         {
             Transform? obj;
             if (Plugin.StationLootCopies.Value)
@@ -164,7 +165,7 @@ namespace TheExpanse
             {
                 body.position = at;
                 body.isKinematic = false;
-                body.velocity = away * Random.Range(0.2f, 0.8f);
+                body.velocity = away * Random.Range(0.2f, 0.8f) + inherit;
                 body.angularVelocity = Random.insideUnitSphere * 0.3f;
             }
             sItems.Add(new Item { T = obj, Part = obj.GetComponentInChildren<StructurePart>(), Label = kind.Label });

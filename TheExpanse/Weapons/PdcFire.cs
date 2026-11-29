@@ -45,11 +45,81 @@ namespace TheExpanse
         static int sShots, sHitsCount, sPartHits;
 
         internal static bool Firing => sFiring;
+        internal static int Shots => sShots;            // rounds fired in this burst (for the sounds)
+
+        // ---- heat, per cannon ---------------------------------------------------------------------------------
+        // Firing without a break heats a cannon: past PdcWarnSeconds its square flashes; at PdcOverheatSeconds it
+        // overheats (square flashes fast) and is out for PdcOverheatCooldown. Stopping before that (trigger let go, or
+        // off target) costs a PdcCooldown before it fires again.
+        sealed class Heat
+        {
+            internal float Burst;          // seconds fired without a break
+            internal float CoolUntil;      // Time.time it may fire again
+            internal bool Overheated;
+        }
+        static readonly Dictionary<string, Heat> sHeat = new Dictionary<string, Heat>();
+
+        static Heat HeatOf(string name)
+        {
+            if (!sHeat.TryGetValue(name, out var h)) sHeat[name] = h = new Heat();
+            return h;
+        }
+
+        static bool Cooling(Heat h)
+        {
+            if (Time.time < h.CoolUntil) return true;
+            h.Overheated = false;
+            return false;
+        }
+
+        // For the HUD: 0 steady, 1 flashing (getting hot), 2 flashing fast (overheated, cooling down).
+        internal static int HeatFlash(string name)
+        {
+            if (!sHeat.TryGetValue(name, out var h)) return 0;
+            if (h.Overheated && Cooling(h)) return 2;
+            float warn = Plugin.WeaponsPdcWarnSeconds.Value;
+            return Plugin.WeaponsPdcOverheatSeconds.Value > 0f && h.Burst >= warn ? 1 : 0;
+        }
+
+        // Cooling down (after a burst or an overheat).
+        internal static bool IsCooling(string name) => sHeat.TryGetValue(name, out var h) && Cooling(h);
+
+        // One frame of a cannon's heat; false when it may not fire this frame.
+        static bool HeatStep(Pdc.Turret t, bool wants, float dt)
+        {
+            var h = HeatOf(t.Name);
+            if (Cooling(h)) return false;
+            float limit = Plugin.WeaponsPdcOverheatSeconds.Value;
+            if (!wants)
+            {
+                // stopped while flashing (past PdcWarnSeconds): the cooldown; stopped before that: no wait, its heat
+                // just drains as fast as it built up
+                if (h.Burst >= Plugin.WeaponsPdcWarnSeconds.Value)
+                {
+                    h.CoolUntil = Time.time + Mathf.Max(0f, Plugin.WeaponsPdcCooldown.Value);
+                    h.Burst = 0f;
+                }
+                else h.Burst = Mathf.Max(0f, h.Burst - dt);
+                return false;
+            }
+            if (limit <= 0f) return true;
+            h.Burst += dt;
+            if (h.Burst >= limit)
+            {
+                h.Burst = 0f;
+                h.Overheated = true;
+                h.CoolUntil = Time.time + Mathf.Max(0f, Plugin.WeaponsPdcOverheatCooldown.Value);
+                Plugin.Log.LogInfo($"[Weapons] PDC {t.Name} overheated: out for {Plugin.WeaponsPdcOverheatCooldown.Value:0.#} s.");
+                return false;
+            }
+            return true;
+        }
 
         internal static void Reset()
         {
             if (sRoot != null) Object.Destroy(sRoot);
             sRoot = null;
+            sHeat.Clear();
             sRounds.Clear(); sFreeRounds.Clear(); sFreeTracers.Clear(); sSparks.Clear(); sGuns.Clear();
             sFiring = sWasFiring = false;
         }
@@ -91,6 +161,8 @@ namespace TheExpanse
             {
                 if (!sGuns.TryGetValue(t, out var gun)) { gun = (NewLine("PdcFlash", sFlashMaterial!), 0f, 0); sGuns[t] = gun; }
                 bool shooting = firing && t.State == TurretState.OnTarget && dt > 0f;
+                // heat: a cannon with rounds and its feed whole heats while it fires, cools when it stops
+                if (dt > 0f) shooting = HeatStep(t, shooting && Ammo.PdcReady(t.Name) && Ammo.PdcFraction(t.Name) > 0f, dt);
                 if (!shooting)
                 {
                     if (gun.flash.enabled) gun.flash.enabled = false;
