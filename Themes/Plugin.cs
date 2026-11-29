@@ -11,6 +11,7 @@ namespace Themes
     //   Loading\    LoadingPictures   a picture on the loading screen, one picked at random per load
     //   Planet\     PlanetSwap        the background planet, one picked at random per game launch
     //   Audio\Shift\ ShiftMusic      music played during a shift, in random order
+    //   Audio\Loading\ LoadSound     the sound played when a shift starts loading, one picked at random
     // An empty or missing folder leaves that part of the game exactly as it ships.
     [BepInPlugin(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_NAME, PluginInfo.PLUGIN_VERSION)]
     public class Plugin : BaseUnityPlugin
@@ -37,6 +38,11 @@ namespace Themes
         internal static ConfigEntry<float> MusicFadeSeconds = null!;
         internal static ConfigEntry<KeyboardShortcut> MusicPrevKey = null!;
         internal static ConfigEntry<KeyboardShortcut> MusicNextKey = null!;
+        internal static ConfigEntry<bool> LoadSoundEnabled = null!;
+        internal static ConfigEntry<string> LoadSoundFolder = null!;
+        internal static ConfigEntry<string> LoadSoundEvents = null!;
+        internal static ConfigEntry<float> LoadSoundVolume = null!;
+        internal static ConfigEntry<float> LoadSoundFadeSeconds = null!;
 
         private void Awake()
         {
@@ -103,6 +109,21 @@ namespace Themes
             MusicNextKey = Config.Bind("Music", "NextTrackKey", new KeyboardShortcut(UnityEngine.KeyCode.RightBracket),
                 "Key that skips to the next track during a shift. Default is ] (RightBracket). Set to None to turn the key off.");
 
+            LoadSoundEnabled = Config.Bind("LoadSound", "Enabled", true,
+                "Play your own sound in place of the game's when a shift starts loading: an MP3 or WAV picked at random from the folder " +
+                "below. With no file in the folder the game's own sound is left as it is.");
+            LoadSoundFolder = Config.Bind("LoadSound", "Folder", "Audio/Loading",
+                "Folder holding the sounds, beside this plugin's DLL. A sound plays to its end, or fades out when the shift begins.");
+            LoadSoundEvents = Config.Bind("LoadSound", "Events", "sfx_ui_hud_level_select",
+                "The game's sound events replaced (names, separated by commas).");
+            LoadSoundVolume = Config.Bind("LoadSound", "Volume", 1f,
+                new ConfigDescription("Loudness of your sound, on top of the game's own Sound Effects and Master volume sliders, which it also follows.",
+                new AcceptableValueRange<float>(0f, 1f)));
+            LoadSoundFadeSeconds = Config.Bind("LoadSound", "FadeSeconds", 2f,
+                new ConfigDescription("How long your sound takes to fade out when the shift begins before it has ended.",
+                new AcceptableValueRange<float>(0f, 10f)));
+            LoadSound.Install();
+
             Main.EventSystem.AddHandler<LevelLoadEvent>(OnLevelLoad);
             Log.LogInfo($"{PluginInfo.PLUGIN_NAME} {PluginInfo.PLUGIN_VERSION} loaded.");
         }
@@ -117,13 +138,17 @@ namespace Themes
 
             try { ShiftMusic.Tick(); }
             catch (Exception ex) { Log.LogError("[Music] " + ex); }
+
+            try { LoadSound.Tick(); }
+            catch (Exception ex) { Log.LogError("[LoadSound] " + ex); }
         }
 
-        private void OnApplicationQuit() => ShiftMusic.Shutdown();
+        private void OnApplicationQuit() { ShiftMusic.Shutdown(); LoadSound.Stop(); }
 
         private void OnDestroy()
         {
             ShiftMusic.Shutdown();
+            LoadSound.Stop();
         }
 
         // The planet cards belong to the level, so the swap is applied again each time one has loaded.

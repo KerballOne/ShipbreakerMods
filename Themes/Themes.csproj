@@ -47,6 +47,13 @@
     <Reference Include="Carbon.Audio"
                HintPath="$(GameDir)\Shipbreaker_Data\Managed\Carbon.Audio.dll"
                Private="false" />
+    <!-- Wwise.Unity holds AkSoundEngine, whose PostEvent is hooked (with Harmony) to replace the loading sound. -->
+    <Reference Include="Wwise.Unity"
+               HintPath="$(GameDir)\Shipbreaker_Data\Managed\Wwise.Unity.dll"
+               Private="false" />
+    <Reference Include="0Harmony"
+               HintPath="$(GameDir)\BepInEx\core\0Harmony.dll"
+               Private="false" />
   </ItemGroup>
 
   <!-- The pictures ship beside the DLL in the same three folders they have here. Audio\Shift is created empty: the
@@ -61,7 +68,7 @@
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
           DestinationFolder="$(GameDir)\BepInEx\plugins\Themes\" />
     <Copy SourceFiles="$(OutputPath)NAudio.dll" DestinationFolder="$(GameDir)\BepInEx\plugins\Themes\" />
-    <MakeDir Directories="$(GameDir)\BepInEx\plugins\Themes\Audio\Shift\" />
+    <MakeDir Directories="$(GameDir)\BepInEx\plugins\Themes\Audio\Shift\;$(GameDir)\BepInEx\plugins\Themes\Audio\Loading\" />
     <Copy SourceFiles="@(MenuPicture)" DestinationFolder="$(GameDir)\BepInEx\plugins\Themes\Menu\" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(LoadingPicture)" DestinationFolder="$(GameDir)\BepInEx\plugins\Themes\Loading\" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(PlanetPicture)" DestinationFolder="$(GameDir)\BepInEx\plugins\Themes\Planet\" SkipUnchangedFiles="true" />

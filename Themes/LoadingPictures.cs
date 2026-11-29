@@ -85,6 +85,7 @@ namespace Themes
 
         static void OnShown()
         {
+            LoadSound.LoadingShown();
             string? file = Plugin.LoadingEnabled.Value ? Pick() : null;
             if (file == null) { Clear(); return; }
 
