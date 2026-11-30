@@ -57,6 +57,7 @@ namespace PartInfoLogger
         internal static ConfigEntry<string> DecalDiagnosticsNameFilter = null!;
         internal static ConfigEntry<int> DecalDiagnosticsMaxProjectors = null!;
         internal static ConfigEntry<int> DecalDiagnosticsMaxParts = null!;
+        internal static ConfigEntry<bool> DoorLogEnabled = null!;
         internal static Plugin Instance = null!;
 
         private void Awake()
@@ -213,6 +214,11 @@ namespace PartInfoLogger
             DecalDiagnosticsMaxParts = Config.Bind(
                 "DecalDiagnostics", "MaxPartsPerProjector", 6,
                 "Most nearby parts to report per projector.");
+            DoorLogEnabled = Config.Bind(
+                "DoorLog", "Enabled", false,
+                "If true, writes [DoorLog] lines to the BepInEx log: every door state change with the two rooms it links " +
+                "(pressure, airlock flag, why an airlock door is held shut) and every atmosphere regulator press with the player's " +
+                "position. For debugging room volumes and airlocks. Polling only, no Harmony patches.");
 
             var harmony = new Harmony(PluginInfo.PLUGIN_GUID);
             harmony.PatchAll();
@@ -335,6 +341,7 @@ namespace PartInfoLogger
             SpawnDiagnostics.Tick();
             PerfProbe.Tick();
             ElectricNetwork.Tick();
+            DoorLog.Tick();
 
             if (SkipDiagnosticsEnabled == null || !SkipDiagnosticsEnabled.Value) return;
 
