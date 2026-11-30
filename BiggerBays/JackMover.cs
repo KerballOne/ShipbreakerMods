@@ -60,6 +60,11 @@ namespace BiggerBays
         {
             ClearRedraws();
             if (!MeasureShip(out var ship, out int parts)) return;      // no ship in this level (menu, hab)
+            if (OutsideBay(ship))
+            {
+                Plugin.Log.LogInfo($"[JackMover] the ship is outside the bay ({B(ship)}): the jacks stay where they are.");
+                return;
+            }
 
             // Where the ship actually ended up, against where the centering aimed (it worked from an estimate of the box).
             var size = ship.size;
@@ -113,6 +118,10 @@ namespace BiggerBays
 
         // ---- ship ---------------------------------------------------------------------------------------------------
         // Overall world-space box of every ship part's mesh renderers. Parts with no renderer count by their position.
+        // The ship lies entirely outside the stock bay's floor (back wall to the dry docks' ends, side wall to side wall).
+        internal static bool OutsideBay(Bounds ship) =>
+            ship.max.x < -45.2f || ship.min.x > 34.4f || ship.max.z < ShipCentering.BackWallZ || ship.min.z > 163f;
+
         internal static bool MeasureShip(out Bounds ship, out int parts)
         {
             ship = default; parts = 0;

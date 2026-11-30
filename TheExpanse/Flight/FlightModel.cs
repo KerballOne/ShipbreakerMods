@@ -1189,7 +1189,7 @@ namespace TheExpanse
                 if (Mathf.Abs(keyRate) > 0.05f) PilotThrottle(Mathf.Clamp01(Throttle + keyRate * 0.5f * Time.unscaledDeltaTime));
             }
             // (the pad's not in rail gun mode: the trigger fires it; the throttle stays as set)
-            if (!padCamera && Weapons.Mode != WeaponMode.RailGun)
+            if (!padCamera && Weapons.Mode != WeaponMode.RailGun && Weapons.Mode != WeaponMode.Cutter)     // the truck's cutters take both triggers
             {
                 float padRate = Pad(FlightAction.ThrottleUp) - Pad(FlightAction.ThrottleDown);
                 if (Mathf.Abs(padRate) > 0.05f) PilotThrottle(Mathf.Clamp01(Throttle + padRate * 0.5f * Time.unscaledDeltaTime));
@@ -1546,6 +1546,27 @@ namespace TheExpanse
             sBodies.Clear();
             int held = 0, freed = 0;
             var inverse = Quaternion.Inverse(ShipRotation);
+            // towing: the truck is the ship, one body (held still by the mod), its box from its model
+            if (TowTruck.Present && TowTruck.Body != null)
+            {
+                var truck = TowTruck.Body;
+                if (truck.interpolation == RigidbodyInterpolation.None) { truck.interpolation = RigidbodyInterpolation.Interpolate; sInterpolated.Add(truck); }
+                sBodies.Add(new Carried { Body = truck, Position = inverse * (truck.position - sPivot), Rotation = inverse * truck.rotation });
+                var local = TowTruck.LocalBox;
+                var tt = TowTruck.Transform!;
+                var truckBox = new Bounds(); bool first = true;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = local.center + Vector3.Scale(local.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    var inFrame = inverse * (tt.position + tt.rotation * corner - sPivot);
+                    if (first) { truckBox = new Bounds(inFrame, Vector3.zero); first = false; } else truckBox.Encapsulate(inFrame);
+                }
+                sHullBox = new Bounds(tt.position, Vector3.one * TowTruck.Length * 2f);
+                truckBox.Expand(2f * AboardMargin);
+                sLocalBox = truckBox;
+                Plugin.Log.LogInfo($"[Flight] the truck is carried as the ship: {truckBox.size.x:0} x {truckBox.size.y:0} x {truckBox.size.z:0} m (with margin).");
+                return 1;
+            }
             var world = World.DefaultGameObjectInjectionWorld;
             var em = world != null ? world.EntityManager : default;
             bool haveMain = world != null && TryMainKey(em, out mainKey);
@@ -1726,7 +1747,7 @@ namespace TheExpanse
         static int sMainKeyFrame = -1, sMainKeyCached;
         static bool sHaveMainKey;
 
-        static bool TryGraphKey(EntityManager em, Entity e, out int key)
+        internal static bool TryGraphKey(EntityManager em, Entity e, out int key)
         {
             key = 0;
             if (e == Entity.Null || !em.Exists(e) || em.HasComponent<PendingDestruction>(e)) return false;

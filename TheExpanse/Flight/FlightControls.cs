@@ -23,6 +23,7 @@ namespace TheExpanse
         ThrottleUp, ThrottleDown, FullThrottle, CutThrottle, HoldAttitude, FlipAndBurn,
         Look, ChangeView, StandUp,
         Fire, WeaponWheel, Helm, Pdc, Torpedo, RailGun,
+        FireLeft,
     }
 
     internal static class FlightControls
@@ -74,6 +75,8 @@ namespace TheExpanse
             Def(FlightAction.Pdc, "PDC", "Key2", "None", "NoneGamepad"),
             Def(FlightAction.Torpedo, "Torpedo", "Key3", "None", "NoneGamepad"),
             Def(FlightAction.RailGun, "Rail Gun", "Key4", "None", "NoneGamepad"),
+            // the tow truck's cutter mode: Fire works the right arm's scalpel, this the left arm's saw
+            Def(FlightAction.FireLeft, "Fire Left (Tow Truck Saw)", "RightButton", "None", "LeftTrigger"),
         };
 
         static Action Def(FlightAction id, string name, string key, string alt, string pad) =>

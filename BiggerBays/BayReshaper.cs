@@ -207,9 +207,18 @@ namespace BiggerBays
             //            LengthTriggerMeters past the far edge of the stock processor section (the cut)
             if (!JackMover.MeasureShip(out var ship, out _)) return;            // no ship in this level
             float reach = Mathf.Max(ship.max.x - cx, cx - ship.min.x);
+            float past = ship.max.z - cut;
+            // A ship spawned outside the bay (another mod's towing, say) gets the bay it would need if it were centered in
+            // it: sized by its dimensions, not by where it is.
+            if (JackMover.OutsideBay(ship))
+            {
+                reach = ship.extents.x;
+                past = ShipCentering.BackWallZ + Plugin.BackWallGap.Value + ship.size.z - cut;
+                Plugin.Log.LogInfo($"[Bay] the ship is outside the bay ({ship.min} to {ship.max}): the bay is sized for it as if it were centered " +
+                                   $"({ship.size.x:0} m wide, {ship.size.z:0} m long).");
+            }
             float gap = StockHalfWidth - reach;
             float W = Mathf.Clamp(Plugin.SideClearance.Value - gap, 0f, MaxExtraWidth);
-            float past = ship.max.z - cut;
             float L = past > Plugin.LengthTrigger.Value ? ExtraLength : 0f;
             // A ship loaded from a save gets the bay it had when it was new (see BayMemory); a new ship's is written down.
             bool recalled = BayMemory.TryRecall(out float savedW, out float savedL);

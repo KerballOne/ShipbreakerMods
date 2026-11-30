@@ -85,7 +85,7 @@ namespace TheExpanse
             foreach (var (text, _, slot) in sTexts)
             {
                 if (text == null) continue;
-                if (text.text != Labels[slot]) text.text = Labels[slot];
+                if (text.text != Label(slot)) text.text = Label(slot);
                 // a slice the suit greys out (the scanner's before it is unlocked) hides its label: shown here, in the
                 // look of the first slice's label
                 if (!text.enabled) text.enabled = true;
@@ -95,7 +95,7 @@ namespace TheExpanse
                     text.color = sTexts[0].text.color;
             }
             foreach (var (text, _, slot) in sAmmo)
-                if (text != null) text.text = AmmoText((WeaponMode)slot);
+                if (text != null) text.text = AmmoText(Weapons.SlotMode(slot));
         }
 
         static readonly List<(TMP_Text text, string was, int slot)> sAmmo = new List<(TMP_Text, string, int)>();
@@ -141,12 +141,12 @@ namespace TheExpanse
                 var h = highlights[i];
                 sWasDisabled[i] = h.Disabled;
                 // a segment past the four modes stays greyed out
-                h.Disabled = i >= 4 || !Weapons.Has((WeaponMode)i);   // greyed out: a weapon this ship hasn't got
+                h.Disabled = i >= 4 || !Weapons.Has(Weapons.SlotMode(i));   // greyed out: a weapon this ship hasn't got
                 Hide(h.DurabilityCircle);
                 Hide(h.DurabilityBar);
                 // the slice's "100%" under its label shows the weapon's ammunition left instead (none on HELM)
                 var ammo = i >= 1 && i < 4 && h.DurabilityMirrorText != null ? h.DurabilityMirrorText.GetComponent<TMP_Text>() : null;
-                if (ammo != null && Weapons.Has((WeaponMode)i))
+                if (ammo != null && Weapons.Has(Weapons.SlotMode(i)))
                 {
                     sAmmo.Add((ammo, ammo.text, i));
                     if (!h.DurabilityMirrorText!.activeSelf) { sShown.Add(h.DurabilityMirrorText); h.DurabilityMirrorText.SetActive(true); }
@@ -163,7 +163,7 @@ namespace TheExpanse
             Open = true;
             Main.EventSystem.Post(ToolSelectMenuEvent.GetEvent(EquipmentController.Equipment.None, visible: true));
             // opened on the mode in use
-            int slot = Mathf.Min((int)Weapons.Mode, highlights.Count - 1);
+            int slot = Mathf.Min(Weapons.SlotOf(Weapons.Mode), highlights.Count - 1);
             fSelect?.SetValue(wheel, slot);
             wheel.Highlight(slot);
             LateFrame();
@@ -195,7 +195,7 @@ namespace TheExpanse
             if (sHighlights != null)
                 for (int i = 0; i < sHighlights.Count && i < sWasDisabled.Length; i++) sHighlights[i].Disabled = sWasDisabled[i];
             Weapons.StickLatched = true;
-            if (!cancel && chosen >= 0 && chosen < 4) Weapons.SetMode((WeaponMode)chosen, "wheel");
+            if (!cancel && chosen >= 0 && chosen < 4) Weapons.SetMode(Weapons.SlotMode(chosen), "wheel");
         }
 
         static void SeeThrough(GameObject go)
@@ -238,7 +238,9 @@ namespace TheExpanse
         }
 
         // The game's four-letter labels (CUTR, GRPL, DEMO, SCAN), in the same style.
-        static readonly string[] Labels = { "HELM", "PDC", "TORP", "RAIL" };
+        static readonly string[] Labels = { "HELM", "PDC", "TORP", "RAIL", "CUTR", "GRPL" };
+        // on the tow truck the torpedo segment works its arms
+        static string Label(int slot) => Labels[(int)Weapons.SlotMode(slot)];
 
         static IEnumerable<TMP_Text> Texts(ToolSelectionUIController.ToolHighlight h)
         {
@@ -251,7 +253,7 @@ namespace TheExpanse
             foreach (var text in Texts(h))
             {
                 sTexts.Add((text, text.text, slot));
-                text.text = Labels[slot];
+                text.text = Label(slot);
             }
         }
 

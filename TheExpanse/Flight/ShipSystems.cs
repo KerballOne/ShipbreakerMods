@@ -68,6 +68,12 @@ namespace TheExpanse
         // Every frame (FlightSeat.Tick): the baseline once the ship has settled, then the check while seated.
         internal static void Tick(bool seated)
         {
+            // towing: the truck always works (the ship's own systems are not its)
+            if (TowTruck.Present)
+            {
+                if (Problem != "" || DriveFactor < 1f || RcsFactor < 1f || !Powered) { DriveFactor = RcsFactor = 1f; Powered = true; Problem = ""; Note("the truck (towing)"); }
+                return;
+            }
             if (!Plugin.FlightRequireWorkingShip.Value)
             {
                 if (Problem != "" || DriveFactor < 1f || RcsFactor < 1f) { DriveFactor = RcsFactor = 1f; Problem = ""; Note("not required (RequireWorkingShip off)"); }

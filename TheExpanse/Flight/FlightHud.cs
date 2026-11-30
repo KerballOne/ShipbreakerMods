@@ -218,6 +218,7 @@ namespace TheExpanse
             sModeText = sAimText = sSystemsText = sDamageText = null;
             sAimDot = sTorpDot = sRailDot = null;
             sAim = sPdcBar = sRail = sRailBar = sTorp = sTorpBar = sLootLayer = null;
+            sScalpelMark = sSawMark = null;
             sToast = null;
             sLootMarkers.Clear();
             sEnemyMarkers.Clear();
@@ -231,6 +232,7 @@ namespace TheExpanse
             sPdcCrosses.Clear();
             sBubble = sPrograde = sRetrograde = sHoldIcon = null;
             sHome = sHomeArrow = null;
+            sTow = sTowArrow = null; sTowText = null;
             sHomeText = null;
             sPromptIcon = null;
             sClock = null;
@@ -341,6 +343,7 @@ namespace TheExpanse
             PlaceRowTwo();
             ShowBubble();
             ShowHome();
+            ShowTow();
             string problem = ShipSystems.Problem;
             sSystemsText!.gameObject.SetActive(problem.Length > 0);
             // the ship's damage list, left of the middle
@@ -395,9 +398,11 @@ namespace TheExpanse
         {
             Vector3 position = Vector3.zero; Quaternion rotation = Quaternion.identity;
             bool show = Weapons.Aiming && Camera.main != null && Pdc.View(out position, out rotation);
-            bool torp = show && Weapons.Mode == WeaponMode.Torpedo;
+            bool torp = show && Weapons.Mode == WeaponMode.Torpedo && !Weapons.ArmsMode;     // the truck's arms: the plain reticle
             sAim!.gameObject.SetActive(show && !torp);
             sTorp!.gameObject.SetActive(torp);
+            bool tow = show && TowTruck.Present && (Weapons.Mode == WeaponMode.Cutter || Weapons.Mode == WeaponMode.Grapple);
+            if (!tow) { sScalpelMark?.gameObject.SetActive(false); sSawMark?.gameObject.SetActive(false); sAim.localScale = Vector3.one; }
             if (!show) return;
             var size = ((RectTransform)sCanvas!.transform).rect.size;
             float half = size.y * 0.5f;
@@ -418,6 +423,7 @@ namespace TheExpanse
                 return;
             }
             sAim.anchoredPosition = place;
+            if (tow) { ShowTowAim(position, rotation, half, tanV, range); return; }
             bool pdc = Weapons.Mode == WeaponMode.Pdc;
             sPdcBar!.gameObject.SetActive(pdc);
             sAimDot!.color = Pdc.AimHit ? TargetRed : WeaponColor;
@@ -429,12 +435,46 @@ namespace TheExpanse
             else sAimText!.text = "";
         }
 
+        // The tow truck's tools. CUTTER: the cursor small (where the arms point), the scalpel's reticle (a ring, blue) and
+        // the saw's (a bar, orange) each where its beam ends, bright while it cuts. GRAPPLE: the cursor larger, with the
+        // distance, or what is held and how taut the line is.
+        static RectTransform? sScalpelMark, sSawMark;
+        static readonly Color ScalpelColor = new Color(0.55f, 0.85f, 1f, 0.95f), SawColor = new Color(1f, 0.6f, 0.2f, 0.95f);
+
+        static void ShowTowAim(Vector3 eye, Quaternion view, float half, float tanV, string range)
+        {
+            sPdcBar!.gameObject.SetActive(false);
+            bool cutter = Weapons.Mode == WeaponMode.Cutter;
+            sAim!.localScale = Vector3.one * (cutter ? 0.4f : 1.6f);
+            sAimDot!.color = Pdc.AimHit ? TargetRed : cutter ? Amber : TowColor;
+            PlaceMark(sScalpelMark, cutter, TowCutter.Scalpel, eye, view, half, tanV, ScalpelColor);
+            PlaceMark(sSawMark, cutter, TowCutter.Saw, eye, view, half, tanV, SawColor);
+            if (cutter) { sAimText!.text = ""; return; }
+            string text = TowGrapple.Holding ? $"HOLDING {TowGrapple.LoadTonnes:N0} T  |  LINE {(TowGrapple.Taut >= 0.999f ? "TAUT" : "SLACK")}" : range;
+            if (Time.unscaledTime < TowGrapple.StatusUntil) text = TowGrapple.Status;
+            sAimText!.text = text;
+            sAimText.color = TowColor;
+        }
+
+        static void PlaceMark(RectTransform? mark, bool on, TowCutter.Beam beam, Vector3 eye, Quaternion view, float half, float tanV, Color color)
+        {
+            if (mark == null) return;
+            var local = Quaternion.Inverse(view) * (beam.End - eye);
+            bool show = on && local.z > 0.1f && (beam.From - beam.End).sqrMagnitude > 0.01f;
+            mark.gameObject.SetActive(show);
+            if (!show) return;
+            mark.anchoredPosition = new Vector2(local.x / local.z, local.y / local.z) / tanV * half;
+            var image = mark.GetComponent<RawImage>();
+            if (image != null) { var c = color; c.a = beam.Firing ? 1f : beam.Hit ? 0.75f : 0.35f; image.color = c; }
+            mark.localScale = Vector3.one * (beam.Firing ? 1.15f : 1f);
+        }
+
         // The ammunition left for the weapon selected, under its name: just the number, green from half full, orange
         // from a fifth, red below. PDC, torpedoes and rail gun; hidden at the helm (and while a notice replaces the name).
         static void ShowAmmo(bool weaponShown, bool notice)
         {
             bool pdc = weaponShown && !notice && Weapons.Mode == WeaponMode.Pdc;
-            bool torp = weaponShown && !notice && Weapons.Mode == WeaponMode.Torpedo;
+            bool torp = weaponShown && !notice && Weapons.Mode == WeaponMode.Torpedo && !Weapons.ArmsMode;
             bool rail = weaponShown && !notice && Weapons.Mode == WeaponMode.RailGun;
             // one line for the PDC and torpedo counts (only one is ever selected)
             sPdcAmmo!.gameObject.SetActive(pdc || torp);
@@ -763,6 +803,17 @@ namespace TheExpanse
             sHomeText = Text("HomeDistance", sHome, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -2f),
                              new Vector2(160f, 22f), 16f, TextAlignmentOptions.Top, HomeColor);
             sHomeText.fontStyle = FontStyles.Bold;
+            // towing: the ship to tow, a green box with its distance, over the ship or on the screen's edge
+            var tow = new GameObject("Tow", typeof(RectTransform));
+            tow.transform.SetParent(sReadout, false);
+            sTow = (RectTransform)tow.transform;
+            sTow.anchorMin = sTow.anchorMax = sTow.pivot = new Vector2(0.5f, 0.5f);
+            sTow.sizeDelta = new Vector2(40f, 40f);
+            Marker(sTow, "railsight", 40f, TowColor, Vector2.zero);     // four corner brackets and a dot
+            sTowArrow = Marker(sTow, "arrow", 18f, TowColor, Vector2.zero);
+            sTowText = Text("TowDistance", sTow, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -2f),
+                            new Vector2(200f, 22f), 17f, TextAlignmentOptions.Top, TowColor);
+            sTowText.fontStyle = FontStyles.Bold;
             // bottom middle: flip and burn
             sAutoText = Text("Auto", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge),
                              new Vector2(900f, 30f), 18f, TextAlignmentOptions.Bottom, Amber);
@@ -810,6 +861,11 @@ namespace TheExpanse
             sTorpText.fontStyle = FontStyles.Bold;
             // the aim cursor (PDC and torpedo modes) and the turrets' state under it
             sAim = Marker(sReadout, "reticle", 44f, WeaponColor, Vector2.zero);
+            // the tow truck's cutters' reticles (ShowTowAim)
+            sScalpelMark = Marker(sReadout, "reticle", 30f, ScalpelColor, Vector2.zero);
+            sSawMark = Marker(sReadout, "sawline", 70f, SawColor, Vector2.zero);
+            sScalpelMark.gameObject.SetActive(false);
+            sSawMark.gameObject.SetActive(false);
             sAimDot = Marker(sAim, "dot", 44f, WeaponColor, Vector2.zero).GetComponent<RawImage>();
             sAimText = Text("AimRange", sAim, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -26f),
                             new Vector2(300f, 26f), 18f, TextAlignmentOptions.Top, WeaponColor);
@@ -953,6 +1009,53 @@ namespace TheExpanse
             sHomeText!.text = distance < 1000f ? $"{distance:0} m" : $"{distance / 1000f:0.0} km";
         }
 
+        // Towing: the ship to tow, from the truck's seat (every view): a green box over the ship's middle with the distance
+        // from the truck to the nearest side of the ship's box; on the screen's edge with an arrow when it is out of view.
+        static RectTransform? sTow, sTowArrow;
+        static TextMeshProUGUI? sTowText;
+        static readonly Color TowColor = new Color(0.35f, 1f, 0.45f, 0.95f);
+
+        static void ShowTow()
+        {
+            if (sTow == null) return;
+            bool show = TowTruck.Piloting && TowTruck.TryTarget(out var box);
+            var camera = Camera.main;
+            sTow.gameObject.SetActive(show && camera != null);
+            if (!show || camera == null || !Pdc.View(out var eye, out var view)) return;
+            TowTruck.TryTarget(out box);
+            var size = ((RectTransform)sCanvas!.transform).rect.size;
+            float half = size.y * 0.5f;
+            var local = Quaternion.Inverse(view) * (box.center - eye);
+            float tanV = Mathf.Tan(FlightCamera.ViewFov(camera) * 0.5f * Mathf.Deg2Rad);
+            float hw = size.x * 0.5f - HomeMargin, hh = half - HomeMargin;
+            Vector2 place, direction;
+            bool onScreen = false;
+            if (local.z > 0.01f)
+            {
+                place = new Vector2(local.x / local.z, local.y / local.z) / tanV * half;
+                onScreen = Mathf.Abs(place.x) <= hw && Mathf.Abs(place.y) <= hh;
+                direction = place;
+            }
+            else
+            {
+                place = Vector2.zero;
+                direction = new Vector2(local.x, local.y);
+                if (direction.sqrMagnitude < 1e-6f) direction = Vector2.down;
+            }
+            if (!onScreen)
+            {
+                var d = direction.normalized;
+                float t = Mathf.Min(Mathf.Abs(d.x) > 1e-4f ? hw / Mathf.Abs(d.x) : float.MaxValue, Mathf.Abs(d.y) > 1e-4f ? hh / Mathf.Abs(d.y) : float.MaxValue);
+                place = d * t;
+                sTowArrow!.anchoredPosition = d * 32f;
+                sTowArrow.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);
+            }
+            sTowArrow!.gameObject.SetActive(!onScreen);
+            sTow.anchoredPosition = place;
+            float distance = Mathf.Sqrt(box.SqrDistance(FlightModel.ShipPosition));
+            sTowText!.text = "TOW " + (distance < 1000f ? $"{distance:0} m" : $"{distance / 1000f:0.0} km");
+        }
+
         static RectTransform Bubble(RectTransform parent, Vector2 position)
         {
             var go = new GameObject("Bubble", typeof(RectTransform));
@@ -1028,6 +1131,11 @@ namespace TheExpanse
 
                             break;
                         case "ringfill": a = r < 0.93f ? 1f : 0f; break;
+                        case "sawline":     // the saw's: a bar across, ticks at its ends, a dot in the middle
+                            a = Abs(u) < 0.85f ? Line(v, 0.04f) : 0f;
+                            if (Abs(Abs(u) - 0.85f) < 0.04f && Abs(v) < 0.25f) a = Mathf.Max(a, Line(Abs(u) - 0.85f, 0.04f));
+                            a = Mathf.Max(a, Line(Mathf.Max(0f, r - 0.06f), 0.04f));
+                            break;
                         case "dot": a = Line(Mathf.Max(0f, r - 0.05f), 0.03f); break;     // the sights' middle dot (its own image, to turn red)
                         case "nose":        // a small plus
                             a = Mathf.Max(Abs(u) < 0.9f ? Line(v, 0.12f) : 0f, Abs(v) < 0.9f ? Line(u, 0.12f) : 0f); break;

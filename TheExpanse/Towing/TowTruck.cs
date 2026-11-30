@@ -1,0 +1,228 @@
+using BBI.Unity.Game;
+using UnityEngine;
+using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.AsyncOperations;
+
+namespace TheExpanse
+{
+    // Towing, part 2: Lou's Space Truck, parked right behind the Master Jack (on the open end's side), nose toward the
+    // ship waiting outside. It is the full model from the Hab's truck restoration screen (addressable
+    // MAS_LynxTruck_Base, its SM_LynxTruck_Base mesh), drawn at [Towing] TruckScale (2: the size of the truck docked on
+    // the claw outside the bay, about 56 m long), with a mesh collider of the same mesh (walkable) on a body held still
+    // (kinematic): the flight model moves it like a ship's hull.
+    //
+    // The model's own axes: nose at -X (the grabber arms), the drive's bell at +X, up +Y, the cab window on the +Z (right) side.
+    // The truck is a ship of its own to the rest of the mod: ShipSetup takes it as "the ship" (ships.json entry
+    // "Lou's Space Truck", positions in the truck's frame), so seats, RCS blocks and drives are set up on it as on any
+    // ship, and it flies with the same controls, views and HUD. With nothing set up it has a seat outside the front cab
+    // window ([Towing] SeatPoint) and a drive at its bell.
+    internal static class TowTruck
+    {
+        const string TruckGuid = "11b26986c9545a543955bca2ac08e05b";        // MAS_LynxTruck_Base.prefab
+        const string MeshObject = "SM_LynxTruck_Base";
+        internal const string Model = "Lou's Space Truck";
+        const float WaitAfterSpawn = 3f;                                     // s: BiggerBays moves the jacks after the spawn
+
+        // the model's drive bell (model units): the middle of its mouth and its width
+        static readonly Vector3 BellPoint = new Vector3(13.93f, -1.63f, -0.55f);
+        const float BellWidth = 2.4f;
+
+        static AsyncOperationHandle<GameObject> sHandle;
+        static bool sLoading, sTried;
+        static GameObject? sTruck;
+        static Rigidbody? sBody;
+        static MeshCollider? sCollider;
+        static Bounds sMeshBounds;                  // model units
+        static Bounds sTargetBox;                   // the towed ship, world
+        static bool sHaveTarget;
+
+        internal static Transform? Transform => sTruck != null ? sTruck.transform : null;
+        internal static Rigidbody? Body => sBody;
+        internal static bool Present => sTruck != null;
+        internal static float Scale => Mathf.Max(0.1f, Plugin.TowingTruckScale.Value);
+        // the truck's nose direction and size, in the world / meters
+        internal static Vector3 Forward => sTruck != null ? -sTruck.transform.right : Vector3.forward;
+        internal static Vector3 Center => sTruck != null ? sTruck.transform.TransformPoint(sMeshBounds.center) : Vector3.zero;
+        internal static float Length => 2f * sMeshBounds.extents.x * Scale;
+        // the box of the model, in the truck's own frame, in meters (x along, nose at -x)
+        internal static Bounds LocalBox => new Bounds(sMeshBounds.center * Scale, sMeshBounds.size * Scale);
+
+        // Seated at the truck's controls (in towing, the truck's are the only seats).
+        internal static bool Piloting => sTruck != null && FlightSeat.Seated;
+
+        // the truck's hull, its arms, or anything fitted on it
+        internal static bool IsTruck(Collider? collider) => collider != null && sTruck != null && collider.transform.IsChildOf(sTruck.transform);
+
+        // The ship to tow: its box (world) as it spawned.
+        internal static bool TryTarget(out Bounds box) { box = sTargetBox; return sHaveTarget; }
+
+        internal static void Reset()
+        {
+            TowLights.Clear();
+            TowArms.Clear();
+            TowTools.Reset();
+            TowCutter.Reset();
+            TowGrapple.Reset();
+            if (sTruck != null) Object.Destroy(sTruck);
+            sTruck = null; sBody = null; sCollider = null;
+            if (sHandle.IsValid()) Addressables.Release(sHandle);
+            sHandle = default;
+            sLoading = sTried = false;
+            sHaveTarget = false;
+            TowSpawn.Reset();
+        }
+
+        // Every frame (Update).
+        internal static void Tick()
+        {
+            if (!TowSpawn.Active || sTruck != null || sTried) return;
+            if (FlightSeat.ShipSpawnedAt < 0f || Time.unscaledTime - FlightSeat.ShipSpawnedAt < WaitAfterSpawn) return;
+            if (!sLoading)
+            {
+                sLoading = true;
+                sHandle = Addressables.LoadAssetAsync<GameObject>(TruckGuid);
+                Plugin.Log.LogInfo("[Towing] loading Lou's Space Truck.");
+                return;
+            }
+            if (!sHandle.IsDone) return;
+            sTried = true;
+            if (sHandle.Status != AsyncOperationStatus.Succeeded || sHandle.Result == null)
+            {
+                Plugin.Log.LogError($"[Towing] could not load the truck ({sHandle.OperationException?.Message ?? "no result"}).");
+                return;
+            }
+            try { Build(sHandle.Result); }
+            catch (System.Exception ex)
+            {
+                Plugin.Log.LogError("[Towing] could not build the truck: " + ex);
+                if (sTruck != null) Object.Destroy(sTruck);
+                sTruck = null;
+            }
+        }
+
+        static void Build(GameObject prefab)
+        {
+            MeshFilter? filter = null;
+            foreach (var f in prefab.GetComponentsInChildren<MeshFilter>(true))
+                if (f != null && f.name == MeshObject && f.sharedMesh != null) { filter = f; break; }
+            if (filter == null) { Plugin.Log.LogError($"[Towing] the truck prefab has no '{MeshObject}' mesh."); return; }
+            var renderer = filter.GetComponent<MeshRenderer>();
+            var mesh = filter.sharedMesh;
+            sMeshBounds = mesh.bounds;
+
+            var jack = SceneLookup.Root("PRF_MasterJack_NoSpawner");
+            if (jack == null) { Plugin.Log.LogError("[Towing] no Master Jack in the bay: no truck."); return; }
+            var jackBox = new Bounds(jack.position, Vector3.zero);
+            bool any = false;
+            foreach (var c in jack.GetComponentsInChildren<Collider>(true))
+            {
+                if (c == null || c.isTrigger || !c.enabled) continue;
+                if (!any) { jackBox = c.bounds; any = true; } else jackBox.Encapsulate(c.bounds);
+            }
+            // the layer of the ship's hull, which the suit stands on and the tools aim at (the Master Jack's first collider
+            // was on Static, which the suit went straight through)
+            int layer = 0;
+            foreach (var part in Object.FindObjectsOfType<StructurePart>())
+            {
+                if (!FlightModel.IsShipPart(part)) continue;
+                var c = part.GetComponentInChildren<Collider>();
+                if (c != null && !c.isTrigger) { layer = c.gameObject.layer; break; }
+            }
+
+            sTruck = new GameObject("TheExpanse_TowTruck");
+            sTruck.layer = layer;
+            var t = sTruck.transform;
+            t.localScale = Vector3.one * Scale;
+            // the model's nose (-X) along +Z, then [Towing] TruckYaw
+            t.rotation = Quaternion.Euler(0f, Plugin.TowingTruckYaw.Value, 0f) * Quaternion.Euler(0f, 90f, 0f);
+            var forward = Forward;
+            float half = Length * 0.5f;
+            var middle = new Vector3(jackBox.center.x, jackBox.center.y, jackBox.max.z + Mathf.Max(0f, Plugin.TowingTruckGap.Value) + half);
+            t.position = middle - t.rotation * (sMeshBounds.center * Scale) + Plugin.TowingTruckOffset.Value;
+
+            sTruck.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = sTruck.AddComponent<MeshRenderer>();
+            if (renderer != null)
+            {
+                r.sharedMaterials = renderer.sharedMaterials;
+                r.shadowCastingMode = renderer.shadowCastingMode;
+                r.receiveShadows = renderer.receiveShadows;
+            }
+            sCollider = sTruck.AddComponent<MeshCollider>();
+            sCollider.sharedMesh = mesh;
+            sBody = sTruck.AddComponent<Rigidbody>();
+            sBody.isKinematic = true;
+            sBody.useGravity = false;
+            sBody.mass = 20000f;
+            sBody.interpolation = RigidbodyInterpolation.Interpolate;
+            // the two arms folded across the nose, taken out of the mesh to move on their own (TowArms)
+            var body = TowArms.Build(t, mesh, r);
+            if (body != null)
+            {
+                sTruck.GetComponent<MeshFilter>().sharedMesh = body;
+                sCollider.sharedMesh = body;
+            }
+
+            Plugin.Log.LogInfo($"[Towing] Lou's Space Truck at {Center}, {Length:0} m long, nose along {forward}; the Master Jack reaches z {jackBox.max.z:0} " +
+                               $"(its box {jackBox.size.x:0} x {jackBox.size.y:0} x {jackBox.size.z:0} m), layer {LayerMask.LayerToName(layer)} ({layer}); " +
+                               $"materials: {(renderer != null ? string.Join(", ", System.Array.ConvertAll(renderer.sharedMaterials, m => m != null ? m.name + " (" + (m.shader != null ? m.shader.name : "no shader") + ")" : "none")) : "none")}.");
+            TowLights.Build(t);
+            LogOverlaps();
+            FindTarget();
+            ShipSetup.UseTruck(t);
+        }
+
+        // What the truck overlaps where it was put (a jack, the bay's structure), for placing it.
+        static void LogOverlaps()
+        {
+            if (!Plugin.TowingLog.Value || sTruck == null) return;
+            var box = LocalBox;
+            var hits = Physics.OverlapBox(sTruck.transform.TransformPoint(sMeshBounds.center), box.extents, sTruck.transform.rotation, ~0, QueryTriggerInteraction.Ignore);
+            var names = new System.Collections.Generic.List<string>();
+            foreach (var h in hits)
+                if (h != null && h != sCollider && names.Count < 15) names.Add($"{h.transform.root.name}/{h.name}");
+            Plugin.Log.LogInfo($"[Towing] inside the truck's box: {(names.Count == 0 ? "nothing" : string.Join("; ", names))}.");
+        }
+
+        // The ship's box, from its parts as spawned (once).
+        static void FindTarget()
+        {
+            sHaveTarget = false;
+            foreach (var part in Object.FindObjectsOfType<StructurePart>())
+            {
+                if (!FlightModel.IsShipPart(part)) continue;
+                var p = part.transform.position;
+                if (!sHaveTarget) { sTargetBox = new Bounds(p, Vector3.zero); sHaveTarget = true; } else sTargetBox.Encapsulate(p);
+            }
+            if (sHaveTarget)
+                Plugin.Log.LogInfo($"[Towing] the ship to tow: middle {sTargetBox.center}, {sTargetBox.size.x:0} x {sTargetBox.size.y:0} x {sTargetBox.size.z:0} m " +
+                                   $"(planned z {TowSpawn.PlannedBox.min.z:0} to {TowSpawn.PlannedBox.max.z:0}, spawned z {sTargetBox.min.z:0} to {sTargetBox.max.z:0}).");
+            else Plugin.Log.LogWarning("[Towing] no parts of the ship found to mark on the HUD.");
+        }
+
+        // The pilot's seat with nothing set up: inside the cab, behind its window ([Towing] SeatPoint3, model units), facing
+        // the nose. The cab window is an opening; you sit from outside it, within [Towing] SitDistance.
+        internal static bool DefaultSeat(out Vector3 position, out Vector3 forward, out Vector3 up)
+        {
+            position = forward = up = Vector3.zero;
+            if (sTruck == null) return false;
+            var t = sTruck.transform;
+            forward = Forward;
+            up = t.up;
+            position = t.TransformPoint(Plugin.TowingSeatPoint.Value);
+            if (Plugin.TowingLog.Value) Plugin.Log.LogInfo($"[Towing] default seat inside the cab at {position} (model {Plugin.TowingSeatPoint.Value}).");
+            return true;
+        }
+
+        // The drive with nothing set up: the model's bell, exhaust out of the tail.
+        internal static bool DefaultDrive(out Vector3 position, out Vector3 direction, out float diameter)
+        {
+            position = direction = Vector3.zero; diameter = 0f;
+            if (sTruck == null) return false;
+            position = sTruck.transform.TransformPoint(BellPoint);
+            direction = -Forward;
+            diameter = BellWidth * Scale;
+            return true;
+        }
+    }
+}

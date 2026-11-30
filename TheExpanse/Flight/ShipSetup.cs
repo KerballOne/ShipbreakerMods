@@ -170,7 +170,7 @@ namespace TheExpanse
             sShipLength = 0f;
             sPartsByName = null;
             sEntry = null; sRef = null;
-            sModel = ModelOf(Preview);
+            sModel = sTruck != null ? TowTruck.Model : ModelOf(Preview);
             Match();
             SetupLog.Identity(Preview, sModel, sMatchHow);
             Plugin.Log.LogInfo($"[Setup] ship model '{(sModel.Length > 0 ? sModel : "(unknown)")}': " +
@@ -205,9 +205,61 @@ namespace TheExpanse
         // This ship's entry: by model, else by its reference part being on the ship.
         static string sMatchHow = "";
 
+        // ---- towing: the truck is the ship ------------------------------------------------------------------------------
+        // In towing the truck (TowTruck) takes the ship's place here: its entry is found by model only, its frame is the
+        // truck's own, and fittings are placed by aiming at it (demo charges do not stick to it: it has no parts).
+        static Transform? sTruck;
+
+        internal static void UseTruck(Transform truck)
+        {
+            sTruck = truck;
+            sSpawnSeen = true;
+            Clear();
+            sFile = null;
+            sShipLength = 0f;
+            sModel = TowTruck.Model;
+            Match();
+            Plugin.Log.LogInfo($"[Setup] the truck is the ship to fly: {(sEntry != null ? "fitted from ships.json" : "nothing in ships.json yet: a seat at the cab window, the drive at its bell")}.");
+            Apply();
+        }
+
+        // A point on the truck aimed at (camera ray, within reach), as if a charge were placed there.
+        static Placed? AimedAtTruck()
+        {
+            var camera = Camera.main;
+            if (sTruck == null || camera == null) return null;
+            var ray = new Ray(camera.transform.position, camera.transform.forward);
+            foreach (var c in sTruck.GetComponentsInChildren<Collider>())
+                if (c != null && TowTruck.IsTruck(c) && c.Raycast(ray, out var hit, 40f))
+                    return new Placed { HasHit = true, Point = hit.point, Normal = hit.normal, Collider = c };
+            Plugin.Log.LogInfo("[Setup] aim at the truck (within 40 m) to place it.");
+            return null;
+        }
+
+        // The charges placed, or on the truck the point aimed at (charges cannot stick to it: any thrown are taken away).
+        static Placed[] Marks()
+        {
+            if (sTruck == null) return sCharges.ToArray();
+            foreach (var c in sCharges) if (c.Go != null) RemoveCharge(c.Go);
+            sCharges.Clear();
+            var aimed = AimedAtTruck();
+            return aimed != null ? new[] { aimed } : new Placed[0];
+        }
+
+        // RCS blocks' width with none in ships.json: 1% of the ship's length; on the truck 1 m.
+        static float RcsDefaultSize() => sTruck != null ? 1f : 0.01f * ShipLength();
+
         static void Match()
         {
             sEntry = null; sRef = null;
+            if (sTruck != null)
+            {
+                sMatchHow = "towing: the truck; ";
+                foreach (var e in File.ships)
+                    if (string.Equals(e.model, TowTruck.Model, StringComparison.OrdinalIgnoreCase)) { sEntry = e; sMatchHow += "in ships.json."; break; }
+                sRef = sTruck;
+                return;
+            }
             sMatchHow = $"ships.json has {File.ships.Count} ship(s) [{string.Join(", ", File.ships.ConvertAll(e => $"'{e.model}' ref '{e.reference}'"))}]; ";
             if (sModel.Length > 0)
                 foreach (var e in File.ships)
@@ -230,6 +282,7 @@ namespace TheExpanse
         // A part to be the reference: one whose name is unique on the ship, in its main structure, nearest the middle.
         static Transform? PickReference()
         {
+            if (sTruck != null) return sTruck;
             var parts = PartsByName();
             var center = Vector3.zero; int n = 0;
             foreach (var list in parts.Values) foreach (var p in list) if (p != null) { center += p.transform.position; n++; }
@@ -297,6 +350,7 @@ namespace TheExpanse
             sSpawnSeen = false;
             sLevelLoadedAt = Time.unscaledTime;
             sEntry = null; sRef = null;
+            sTruck = null;
             sPartsByName = null;
             sCharges.Clear();
             SetupLog.Reset();
@@ -306,10 +360,25 @@ namespace TheExpanse
         static void Apply()
         {
             Clear();
-            var entry = Entry(false);
+            // the truck with nothing set up yet: a seat at its cab window and the drive at its bell (not saved)
+            var entry = Entry(false) ?? (sTruck != null ? new ShipEntry { model = TowTruck.Model, reference = sTruck.name } : null);
             if (entry == null || !Ready) return;
             sMarkers = new GameObject("TheExpanse_ShipFittings").transform;
             sMarkers.SetParent(sRef!, false);
+            if (sTruck != null && entry.seats.Count == 0 && TowTruck.DefaultSeat(out var seatAt, out var seatForward, out var seatUp))
+            {
+                var t = new GameObject("TheExpanse_Seat").transform;
+                t.SetParent(sMarkers, false);
+                t.SetPositionAndRotation(seatAt, Quaternion.LookRotation(seatForward, seatUp));
+                sSeats.Add(t);
+            }
+            if (sTruck != null && entry.drives.Count == 0 && TowTruck.DefaultDrive(out var bell, out var exhaust, out var bellWidth))
+            {
+                var mount = new GameObject("TheExpanse_DriveMount").transform;
+                mount.SetParent(sMarkers, false);
+                mount.SetPositionAndRotation(bell, Quaternion.LookRotation(exhaust, sTruck.up));
+                sDrives.Add((mount, bellWidth));
+            }
             foreach (var seat in entry.seats)
             {
                 var t = new GameObject("TheExpanse_Seat").transform;
@@ -325,7 +394,7 @@ namespace TheExpanse
                 mount.SetPositionAndRotation(ToWorld(drive.position), Quaternion.LookRotation(dir, Mathf.Abs(Vector3.Dot(dir, Vector3.up)) > 0.9f ? Vector3.forward : Vector3.up));
                 sDrives.Add((mount, drive.diameter));
             }
-            float size = entry.rcsSize > 0f ? entry.rcsSize : 0.01f * ShipLength();
+            float size = entry.rcsSize > 0f ? entry.rcsSize : RcsDefaultSize();
             foreach (var rcs in entry.rcs)
                 RcsBlocks.Add(sMarkers, ToWorld(rcs.position), ToWorldDir(rcs.up).normalized, ToWorldDir(rcs.forward).normalized, size,
                               withBlock: !(entry.noBlocks || rcs.noBlock));
@@ -341,6 +410,7 @@ namespace TheExpanse
         static float ShipLength()
         {
             if (sShipLength > 0f) return sShipLength;
+            if (sTruck != null) return sShipLength = TowTruck.Length;
             var bounds = new Bounds(); bool any = false;
             foreach (var part in UnityEngine.Object.FindObjectsOfType<StructurePart>())
             {
@@ -441,7 +511,7 @@ namespace TheExpanse
             else if (!want && sInSetup) LeaveSetup();
             if (!sInSetup) return;
             sCharges.RemoveAll(c => c.Go == null);
-            if (FlightModel.UnderWay) return;           // fitting in the bay (or with the ship at rest)
+            if (FlightModel.UnderWay && !(sTruck != null && FlightModel.Parked)) return;   // fitting in the bay (or with the ship at rest; the truck parked anywhere)
             if (Plugin.SetupRcsKey.Value.IsDown()) MakeRcs();
             if (Plugin.SetupDriveKey.Value.IsDown()) MakeDrive();
             if (Plugin.SetupSeatKey.Value.IsDown()) MakeSeat();
@@ -451,10 +521,10 @@ namespace TheExpanse
 
         const string Gap = "\n";          // one item per line
         internal static string Status => !sInSetup ? "" :
-            $"SETUP: {sModel}{Gap}CHARGES PLACED = {sCharges.Count}{Gap}" +
+            $"SETUP: {sModel}{Gap}" + (sTruck != null ? $"NO CHARGES: AIM AT THE TRUCK, PRESS:{Gap}" : $"CHARGES PLACED = {sCharges.Count}{Gap}") +
             $"RCS: ({Key(Plugin.SetupRcsKey)}) = {sEntry?.rcs.Count ?? 0}{Gap}" +
             $"DRIVE: ({Key(Plugin.SetupDriveKey)}) = {(sEntry != null && sEntry.drives.Count > 0 ? sEntry.drives.Count.ToString() : "STOCK")}{Gap}" +
-            $"SEAT: ({Key(Plugin.SetupSeatKey)}) = {(sEntry != null && sEntry.seats.Count > 0 ? $"{sEntry.seats.Count} SET" : "COMMAND CHAIRS")}{Gap}" +
+            $"SEAT: ({Key(Plugin.SetupSeatKey)}) = {(sEntry != null && sEntry.seats.Count > 0 ? $"{sEntry.seats.Count} SET" : sTruck != null ? "CAB WINDOW" : "COMMAND CHAIRS")}{Gap}" +
             $"PDC: ({Key(Plugin.SetupPdcKey)}) = {(sShipHasPdcs ? "SHIP HAS PDCS" : (sEntry?.pdcs.Count ?? 0).ToString())}{Gap}" +
             $"REMOVE: ({Key(Plugin.SetupRemoveKey)})";
 
@@ -524,11 +594,11 @@ namespace TheExpanse
         {
             var entry = Entry(true);
             if (entry == null) return;
-            if (entry.rcsSize <= 0f) entry.rcsSize = Mathf.Round(0.01f * ShipLength() * 100f) / 100f;
+            if (entry.rcsSize <= 0f) entry.rcsSize = Mathf.Round(RcsDefaultSize() * 100f) / 100f;
             int made = 0;
             var shipForward = FlightCamera.TryShipFrame(out _, out var fwd, out _) ? fwd : (DrivePlume.TryDriveAxis(out var aft) ? -aft : Vector3.forward);
             int index = 0;
-            foreach (var placed in sCharges.ToArray())
+            foreach (var placed in Marks())
             {
                 if (!ChargeSurface(placed, out var point, out var normal, out var hitCollider))
                 {
@@ -556,7 +626,7 @@ namespace TheExpanse
         {
             var drives = new List<DriveEntry>();
             int index = 0;
-            foreach (var placed in sCharges.ToArray())
+            foreach (var placed in Marks())
             {
                 if (!ChargeSurface(placed, out var point, out var hitNormal, out var collider) || collider == null)
                 {
@@ -566,7 +636,8 @@ namespace TheExpanse
                 }
                 SetupLog.Used("DRIVE", index++, placed.HasHit, point, hitNormal, collider);
                 var normal = hitNormal.normalized;
-                float diameter = FaceWidth(collider, normal);
+                // on the truck (one mesh) the part's box is the whole truck: the bell's width instead
+                float diameter = sTruck != null && TowTruck.DefaultDrive(out _, out _, out var bellWidth) ? bellWidth : FaceWidth(collider, normal);
                 drives.Add(new DriveEntry { set = true, position = ToShip(point), direction = ToShipDir(normal), diameter = diameter });
                 Plugin.Log.LogInfo($"[Setup] drive {drives.Count} set on '{collider.name}': {diameter:0.0} m across, exhaust along {normal}.");
             }
@@ -606,6 +677,7 @@ namespace TheExpanse
 
         static bool ShipHasPdcs()
         {
+            if (sTruck != null) return false;
             foreach (var name in PartsByName().Keys)
                 if (name.StartsWith("PDC_", StringComparison.OrdinalIgnoreCase) && name.EndsWith("_Body_01", StringComparison.OrdinalIgnoreCase)) return true;
             return false;
@@ -620,7 +692,7 @@ namespace TheExpanse
             if (entry == null) return;
             int made = 0, index = 0;
             var shipForward = FlightCamera.TryShipFrame(out _, out var fwd, out _) ? fwd : (DrivePlume.TryDriveAxis(out var aft) ? -aft : Vector3.forward);
-            foreach (var placed in sCharges.ToArray())
+            foreach (var placed in Marks())
             {
                 if (!ChargeSurface(placed, out var point, out var normal, out var hitCollider))
                 {

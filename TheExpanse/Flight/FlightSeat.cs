@@ -76,6 +76,7 @@ namespace TheExpanse
         }
 
         static bool sGiveBackPending;
+        static float sNextSeatNote;
 
         static void GiveSuitBack()
         {
@@ -113,7 +114,9 @@ namespace TheExpanse
             {
                 if (sSeat == null || !sSeat.gameObject.activeInHierarchy) { Stand("the chair is gone"); return; }
                 KeepActionsOff();
-                if (Time.unscaledTime > sSatAt + ExitGrace && controls.GetInputWasPressed(GameplayActions.GameplayActionSet.Interact))
+                // the truck's grapple mode: Interact (X) lets the grapple go instead (TowGrapple); stand up from another mode
+                if (Time.unscaledTime > sSatAt + ExitGrace && controls.GetInputWasPressed(GameplayActions.GameplayActionSet.Interact)
+                    && !(TowTruck.Present && Weapons.Mode == WeaponMode.Grapple))
                 {
                     Stand("Interact");
                     return;
@@ -126,7 +129,15 @@ namespace TheExpanse
             }
 
             FindChairs();
-            sNearest = NearestChair(sBody!.position, Mathf.Max(0.5f, Plugin.FlightSitDistance.Value));
+            // towing, for finding the truck's seat: how far it is, every 3 s while within 40 m
+            if (TowTruck.Present && Plugin.TowingLog.Value && Time.unscaledTime >= sNextSeatNote && sChairs.Count > 0 && sChairs[0] != null)
+            {
+                sNextSeatNote = Time.unscaledTime + 3f;
+                float d = Vector3.Distance(sBody!.position, sChairs[0].position);
+                if (d < 40f) Plugin.Log.LogInfo($"[Towing] you are {d:0.0} m from the truck's seat at {sChairs[0].position} (you at {sBody.position}); " +
+                                                $"{sChairs.Count} seat(s), sit within {Mathf.Max(Plugin.FlightSitDistance.Value, Plugin.TowingSitDistance.Value):0.0} m.");
+            }
+            sNearest = NearestChair(sBody!.position, Mathf.Max(0.5f, TowTruck.Present ? Mathf.Max(Plugin.FlightSitDistance.Value, Plugin.TowingSitDistance.Value) : Plugin.FlightSitDistance.Value));
             if (sNearest != null && controls.GetInputWasPressed(GameplayActions.GameplayActionSet.Interact)) { Sit(sNearest); return; }
             // for testing: straight into the nearest seat, however far (F4), every time it is pressed on foot
             if (Plugin.QuickSit.Value && QuickSitPressed())

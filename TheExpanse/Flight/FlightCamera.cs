@@ -19,7 +19,7 @@ namespace TheExpanse
     // the screen in the two outside views.
     internal static class FlightCamera
     {
-        enum View { Outside, Nose, Seat }
+        enum View { Outside, Nose, Seat, Work }     // Work: the tow truck's arms view
 
         const float StartPitch = 45f;
         const float WallMargin = 1.5f;          // m kept between the camera and a wall in the way
@@ -126,6 +126,8 @@ namespace TheExpanse
         internal static void CycleView()
         {
             if (!sActive) return;
+            // the tow truck: outside and nose only (from its seat the helmet view sees the cab's insides)
+            if (TowTruck.Present) { SetView(sView == View.Outside ? View.Nose : sView == View.Nose ? View.Work : View.Outside); return; }
             SetView(sView == View.Outside ? View.Nose : sView == View.Nose ? View.Seat : View.Outside);
         }
 
@@ -135,8 +137,9 @@ namespace TheExpanse
             Helmet(view == View.Seat);
             Hud(view == View.Seat);
             if (view == View.Nose) { sLookYaw = sLookPitch = 0f; sNoseZoom = NoseZoomStart; }
+            if (view == View.Work) { sLookYaw = sLookPitch = 0f; sNoseZoom = 1f; }
             Plugin.Log.LogInfo(view == View.Outside ? "[Flight] view: outside the ship."
-                             : view == View.Nose ? "[Flight] view: the nose." : "[Flight] view: the seat.");
+                             : view == View.Nose ? "[Flight] view: the nose." : view == View.Work ? "[Flight] view: the truck's arms." : "[Flight] view: the seat.");
         }
 
         // The helmet's mesh in front of the camera, through the game's own event.
@@ -175,7 +178,7 @@ namespace TheExpanse
             var device = InputManager.ActiveDevice;
             bool padHeld = FlightControls.PadHeld(FlightAction.Look);   // Options > Controls > FLIGHT: Look Around
             float yaw = 0f, pitch = 0f, zoom = 0f;
-            if (FlightControls.KeyHeld(FlightAction.Look))
+            if (FlightControls.KeyHeld(FlightAction.Look) && Weapons.Mode != WeaponMode.Cutter)     // cutter: the right mouse button is the saw
             {
                 yaw = MouseAxis("mouse x", "Mouse X") * 3f;
                 pitch = -MouseAxis("mouse y", "Mouse Y") * 3f;
@@ -187,7 +190,7 @@ namespace TheExpanse
                 pitch = device.RightStickY.Value * 90f * Time.unscaledDeltaTime;
                 zoom = (device.RightTrigger.Value - device.LeftTrigger.Value) * Time.unscaledDeltaTime;
             }
-            if (sView == View.Nose)
+            if (sView == View.Nose || sView == View.Work)
             {
                 // looking around turns slower the more it is zoomed; the wheel / triggers zoom (2x when the view opens)
                 sLookYaw = Mathf.Clamp(sLookYaw + yaw / sNoseZoom, -170f, 170f);
@@ -227,7 +230,15 @@ namespace TheExpanse
         {
             if (!sActive || sFrame == null) return;
             Axes(out var center, out var forward, out var up);
-            if (sView == View.Nose)
+            // the tow truck's arms view: just behind the arms, above the nose, looking ahead and down at them
+            if (sView == View.Work && TowTruck.Transform != null)
+            {
+                var truck = TowTruck.Transform;
+                sPosition = truck.TransformPoint(Plugin.TowingWorkView.Value);
+                sRotation = Quaternion.LookRotation(TowTruck.Forward, truck.up) * Quaternion.Euler(Plugin.TowingWorkPitch.Value + sLookPitch, sLookYaw, 0f);
+                return;
+            }
+            if (sView == View.Nose || sView == View.Work)
             {
                 sPosition = sFrame.TransformPoint(sLocalNose);
                 sRotation = Quaternion.LookRotation(forward, up) * Quaternion.Euler(sLookPitch, sLookYaw, 0f);
@@ -282,6 +293,7 @@ namespace TheExpanse
 
         static bool IsShip(Collider collider)
         {
+            if (TowTruck.Present) return TowTruck.IsTruck(collider);     // towing: the truck is the ship flown
             if (sShipCache.TryGetValue(collider, out bool ship)) return ship;
             var part = collider.GetComponentInParent<StructurePart>();
             ship = FlightModel.IsShipPart(part);
@@ -318,7 +330,7 @@ namespace TheExpanse
             sSavedRotation = t.rotation;
             sSavedFar = camera.farClipPlane;
             sSavedFov = camera.fieldOfView;
-            if (sView == View.Nose) camera.fieldOfView = Zoomed(sSavedFov);
+            if (sView == View.Nose || sView == View.Work) camera.fieldOfView = Zoomed(sSavedFov);
             t.SetPositionAndRotation(sPosition, sRotation);
             camera.farClipPlane = Mathf.Max(sSavedFar, 20000f);
             FogOff(camera, !Plugin.FlightOutsideFog.Value);
@@ -343,7 +355,7 @@ namespace TheExpanse
         internal static float ViewFov(Camera camera)
         {
             if (sMoved) return camera.fieldOfView;           // while drawing, the camera already has the zoomed one
-            return sActive && sView == View.Nose ? Zoomed(camera.fieldOfView) : camera.fieldOfView;
+            return sActive && (sView == View.Nose || sView == View.Work) ? Zoomed(camera.fieldOfView) : camera.fieldOfView;
         }
 
         static void Restore()
@@ -442,6 +454,22 @@ namespace TheExpanse
 
         static void MeasureShip(Transform chair)
         {
+            // towing: the truck is the ship flown
+            if (TowTruck.Present)
+            {
+                var truck = TowTruck.Transform!;
+                var middle = TowTruck.Center;
+                var ahead = FlightModel.Frame != null ? FlightModel.Frame.forward : TowTruck.Forward;
+                var top = FlightModel.Frame != null ? FlightModel.Frame.up : truck.up;
+                sShipLength = Mathf.Max(10f, TowTruck.Length);
+                var bow = middle + ahead * (sShipLength * 0.5f + 1f);
+                sLocalCenter = chair.InverseTransformPoint(middle);
+                sLocalForward = chair.InverseTransformDirection(ahead);
+                sLocalUp = chair.InverseTransformDirection(top);
+                sLocalNose = chair.InverseTransformPoint(bow);
+                Plugin.Log.LogInfo($"[Flight] the truck: middle {middle}, forward {ahead}, up {top}, {sShipLength:0} m long, nose camera at {bow}.");
+                return;
+            }
             bool any = false;
             var bounds = new Bounds();
             var parts = new List<StructurePart>();

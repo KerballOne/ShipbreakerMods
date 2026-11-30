@@ -8,7 +8,8 @@ namespace TheExpanse
     //   PDC      the mouse aims the point defense cannons; the ship holds its attitude;
     //   Torpedo  the mouse aims; a torpedo is locked on the aim point when fired; the ship holds its attitude;
     //   Rail gun the flight controls stay; the gun fires along the ship's nose.
-    internal enum WeaponMode { Helm, Pdc, Torpedo, RailGun }
+    // On the tow truck the four slots are Helm, Cutter (its arms' scalpel and saw), Grapple (its legs' grapplers) and PDC.
+    internal enum WeaponMode { Helm, Pdc, Torpedo, RailGun, Cutter, Grapple }
 
     internal static class Weapons
     {
@@ -24,20 +25,30 @@ namespace TheExpanse
             get
             {
                 var pad = InControl.InputManager.ActiveDevice;
-                return FlightControls.Held(FlightAction.Look);
+                // the truck's cutter: the right mouse button is the saw's trigger, so only the pad's Look looks
+                return Mode == WeaponMode.Cutter ? FlightControls.PadHeld(FlightAction.Look) : FlightControls.Held(FlightAction.Look);
             }
         }
 
         internal static bool Allowed => Plugin.Enabled.Value && Plugin.WeaponsEnabled.Value && FlightModel.Flying;
 
         // the mouse (and right stick) aim instead of turning the ship
-        internal static bool Aiming => Allowed && (Mode == WeaponMode.Pdc || Mode == WeaponMode.Torpedo);
+        internal static bool Aiming => Allowed && (Mode == WeaponMode.Pdc || Mode == WeaponMode.Torpedo || Mode == WeaponMode.Cutter || Mode == WeaponMode.Grapple);
 
         // the thrusters hold the ship's attitude while aiming
         internal static bool HoldAttitude => Aiming;
 
-        internal static readonly string[] Names = { "HELM", "PDC", "TORPEDO", "RAIL GUN" };
-        internal static string ModeName => Names[(int)Mode];
+        internal static readonly string[] Names = { "HELM", "PDC", "TORPEDO", "RAIL GUN", "CUTTER", "GRAPPLE" };
+        internal static string ModeName => NameOf(Mode);
+        // the tow truck's cutter mode: its arms point at the aim point (TowArms) and their cutters cut (TowCutter)
+        internal static bool ArmsMode => Mode == WeaponMode.Cutter && TowTruck.Present;
+        static string NameOf(WeaponMode mode) => Names[(int)mode];
+
+        // The wheel's four slots (and keys 1-4): the ship's weapons, or the truck's tools.
+        static readonly WeaponMode[] ShipSlots = { WeaponMode.Helm, WeaponMode.Pdc, WeaponMode.Torpedo, WeaponMode.RailGun };
+        static readonly WeaponMode[] TruckSlots = { WeaponMode.Helm, WeaponMode.Cutter, WeaponMode.Grapple, WeaponMode.Pdc };
+        internal static WeaponMode SlotMode(int slot) => (TowTruck.Present ? TruckSlots : ShipSlots)[Mathf.Clamp(slot, 0, 3)];
+        internal static int SlotOf(WeaponMode mode) => Mathf.Max(0, System.Array.IndexOf(TowTruck.Present ? TruckSlots : ShipSlots, mode));
 
         internal static void SetMode(WeaponMode mode, string how)
         {
@@ -45,9 +56,9 @@ namespace TheExpanse
             // a weapon this ship doesn't have: not picked, "NO ..." shown a moment instead
             if (!Has(mode))
             {
-                Notice = "NO " + Names[(int)mode];
+                Notice = "NO " + NameOf(mode);
                 NoticeUntil = Time.unscaledTime + 2f;
-                Plugin.Log.LogInfo($"[Weapons] {Names[(int)mode]} picked ({how}), but this ship has none.");
+                Plugin.Log.LogInfo($"[Weapons] {NameOf(mode)} picked ({how}), but this ship has none.");
                 return;
             }
             Mode = mode;
@@ -59,6 +70,8 @@ namespace TheExpanse
         {
             WeaponMode.Pdc => Pdc.Turrets.Count > 0,
             WeaponMode.Torpedo => Torpedo.HasTubes,
+            WeaponMode.Cutter => TowTruck.Present && TowArms.Ready,
+            WeaponMode.Grapple => TowTruck.Present && TowGrapple.Ready,
             WeaponMode.RailGun => RailGun.HasMuzzle,
             _ => true,
         };
@@ -97,10 +110,10 @@ namespace TheExpanse
             if (WeaponWheel.Open) return;
             // 1-4 as on the suit, not with Alt (setup mode's keys)
             if (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) return;
-            if (FlightControls.WasPressed(FlightAction.Helm)) SetMode(WeaponMode.Helm, "its input");
-            else if (FlightControls.WasPressed(FlightAction.Pdc)) SetMode(WeaponMode.Pdc, "its input");
-            else if (FlightControls.WasPressed(FlightAction.Torpedo)) SetMode(WeaponMode.Torpedo, "its input");
-            else if (FlightControls.WasPressed(FlightAction.RailGun)) SetMode(WeaponMode.RailGun, "its input");
+            if (FlightControls.WasPressed(FlightAction.Helm)) SetMode(SlotMode(0), "its input");
+            else if (FlightControls.WasPressed(FlightAction.Pdc)) SetMode(SlotMode(1), "its input");
+            else if (FlightControls.WasPressed(FlightAction.Torpedo)) SetMode(SlotMode(2), "its input");
+            else if (FlightControls.WasPressed(FlightAction.RailGun)) SetMode(SlotMode(3), "its input");
         }
 
         // Leaving the seat: back to the helm, wheel shut.

@@ -411,7 +411,8 @@ namespace TheExpanse
 
         static void FindAimPoint()
         {
-            float range = Mathf.Max(50f, Weapons.Mode == WeaponMode.Torpedo ? Plugin.WeaponsTorpedoRange.Value : Plugin.WeaponsPdcRange.Value);
+            bool torpedoes = Weapons.Mode == WeaponMode.Torpedo && !Weapons.ArmsMode;
+            float range = Mathf.Max(50f, torpedoes ? Plugin.WeaponsTorpedoRange.Value : Plugin.WeaponsPdcRange.Value);
             if (!View(out var position, out var rotation)) return;
             var dir = CursorDirection(rotation);
             AimHit = false;
@@ -426,7 +427,7 @@ namespace TheExpanse
             }
             if (Cast(position, dir, range)) return;
             // torpedoes: anything inside the box will do (a grid of rays over it, the nearest the middle first)
-            if (Weapons.Mode != WeaponMode.Torpedo) return;
+            if (!torpedoes) return;
             var right = rotation * Vector3.right;
             var up = rotation * Vector3.up;
             float tan = Mathf.Max(0.005f, BoxTan);
@@ -454,7 +455,8 @@ namespace TheExpanse
                 var hit = sHits[i];
                 if (hit.distance >= best || hit.collider == null) continue;
                 var part = hit.collider.GetComponentInParent<StructurePart>();
-                if (part != null && FlightModel.IsShipPart(part)) continue;        // our own ship
+                // our own ship; flying the tow truck, the truck (the ship being towed is a target)
+                if (TowTruck.Present ? TowTruck.IsTruck(hit.collider) : part != null && FlightModel.IsShipPart(part)) continue;
                 if (FlightSeat.PlayerCollider != null && hit.collider == FlightSeat.PlayerCollider) continue;
                 best = hit.distance;
                 AimPoint = hit.point;

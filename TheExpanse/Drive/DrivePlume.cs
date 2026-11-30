@@ -461,7 +461,7 @@ namespace TheExpanse
         static Color PlumeColor() => Plugin.PlumeColor.Value;
 
         // Soft round glow: a white-hot middle fading out through the plume's color.
-        static Texture2D RadialTexture()
+        internal static Texture2D RadialTexture()
         {
             const int N = 64;
             var t = new Texture2D(N, N, TextureFormat.RGBAHalf, false) { name = "TheExpanse_PlumeGlow", wrapMode = TextureWrapMode.Clamp };
