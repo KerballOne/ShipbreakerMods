@@ -1189,7 +1189,7 @@ namespace TheExpanse
                 if (Mathf.Abs(keyRate) > 0.05f) PilotThrottle(Mathf.Clamp01(Throttle + keyRate * 0.5f * Time.unscaledDeltaTime));
             }
             // (the pad's not in rail gun mode: the trigger fires it; the throttle stays as set)
-            if (!padCamera && Weapons.Mode != WeaponMode.RailGun && Weapons.Mode != WeaponMode.Cutter)     // the truck's cutters take both triggers
+            if (!padCamera && Weapons.Mode != WeaponMode.RailGun && Weapons.Mode != WeaponMode.Cutter && Weapons.Mode != WeaponMode.Grapple)     // the truck's tools take both triggers
             {
                 float padRate = Pad(FlightAction.ThrottleUp) - Pad(FlightAction.ThrottleDown);
                 if (Mathf.Abs(padRate) > 0.05f) PilotThrottle(Mathf.Clamp01(Throttle + padRate * 0.5f * Time.unscaledDeltaTime));
@@ -1202,7 +1202,8 @@ namespace TheExpanse
                 sHold = !sHold;
                 Plugin.Log.LogInfo(sHold ? "[Flight] hold attitude on." : "[Flight] hold attitude off.");
             }
-            if (FlightControls.WasPressed(FlightAction.FlipAndBurn))
+            // the tow truck's tools: G turns the saw's cut, or reels the grapple in (the suit's own keys), not Flip and Burn
+            if (FlightControls.WasPressed(FlightAction.FlipAndBurn) && !(TowTruck.Present && (Weapons.Mode == WeaponMode.Cutter || Weapons.Mode == WeaponMode.Grapple)))
             {
                 if (sAuto != Auto.None) CancelAuto("flip and burn pressed again");
                 else StartFlip();

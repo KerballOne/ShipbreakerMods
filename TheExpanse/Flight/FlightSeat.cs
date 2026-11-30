@@ -114,9 +114,7 @@ namespace TheExpanse
             {
                 if (sSeat == null || !sSeat.gameObject.activeInHierarchy) { Stand("the chair is gone"); return; }
                 KeepActionsOff();
-                // the truck's grapple mode: Interact (X) lets the grapple go instead (TowGrapple); stand up from another mode
-                if (Time.unscaledTime > sSatAt + ExitGrace && controls.GetInputWasPressed(GameplayActions.GameplayActionSet.Interact)
-                    && !(TowTruck.Present && Weapons.Mode == WeaponMode.Grapple))
+                if (Time.unscaledTime > sSatAt + ExitGrace && controls.GetInputWasPressed(GameplayActions.GameplayActionSet.Interact))
                 {
                     Stand("Interact");
                     return;
@@ -282,6 +280,12 @@ namespace TheExpanse
             {
                 if (action == null || action.Name == interact || action.Name == pause) continue;
                 if (WeaponWheel.KeepsOn(action.Name)) continue;     // the weapon wheel's mouse / stick, while it is open
+                // the truck's GRAPPLE mode: the suit grapple's own inputs on again, as they were before sitting down
+                if (TowGrapple.KeepsOn(action.Name))
+                {
+                    if (!action.Enabled && sDisabled.TryGetValue(action, out bool was) && was) action.Enabled = true;
+                    continue;
+                }
                 if (!sDisabled.ContainsKey(action)) { sDisabled[action] = action.Enabled; action.ClearInputState(); }
                 if (action.Enabled) action.Enabled = false;
             }

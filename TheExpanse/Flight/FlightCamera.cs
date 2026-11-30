@@ -178,7 +178,7 @@ namespace TheExpanse
             var device = InputManager.ActiveDevice;
             bool padHeld = FlightControls.PadHeld(FlightAction.Look);   // Options > Controls > FLIGHT: Look Around
             float yaw = 0f, pitch = 0f, zoom = 0f;
-            if (FlightControls.KeyHeld(FlightAction.Look) && Weapons.Mode != WeaponMode.Cutter)     // cutter: the right mouse button is the saw
+            if (FlightControls.KeyHeld(FlightAction.Look) && Weapons.Mode != WeaponMode.Cutter && Weapons.Mode != WeaponMode.Grapple)     // the right mouse button is the saw or the reel
             {
                 yaw = MouseAxis("mouse x", "Mouse X") * 3f;
                 pitch = -MouseAxis("mouse y", "Mouse Y") * 3f;

@@ -63,6 +63,7 @@ namespace TheExpanse
             TowTools.Reset();
             TowCutter.Reset();
             TowGrapple.Reset();
+            TowCutLevels.Reset();
             if (sTruck != null) Object.Destroy(sTruck);
             sTruck = null; sBody = null; sCollider = null;
             if (sHandle.IsValid()) Addressables.Release(sHandle);
@@ -98,6 +99,25 @@ namespace TheExpanse
                 if (sTruck != null) Object.Destroy(sTruck);
                 sTruck = null;
             }
+        }
+
+        // Where the truck's nose will be, before the truck is made (for placing the ship in front of it): the Master Jack's
+        // middle across and in height, the truck's length past the jack's far side (as Build places it).
+        const float ModelHalfLength = 13.932f;     // SM_LynxTruck_Base's half length, model units
+        internal static bool PlannedNose(out Vector3 nose)
+        {
+            nose = Vector3.zero;
+            var jack = SceneLookup.Root("PRF_MasterJack_NoSpawner");
+            if (jack == null) return false;
+            bool any = false; var box = new Bounds(jack.position, Vector3.zero);
+            foreach (var c in jack.GetComponentsInChildren<Collider>(true))
+            {
+                if (c == null || c.isTrigger || !c.enabled) continue;
+                if (!any) { box = c.bounds; any = true; } else box.Encapsulate(c.bounds);
+            }
+            float length = 2f * ModelHalfLength * Scale;
+            nose = new Vector3(box.center.x, box.center.y, box.max.z + Mathf.Max(0f, Plugin.TowingTruckGap.Value) + length) + Plugin.TowingTruckOffset.Value;
+            return true;
         }
 
         static void Build(GameObject prefab)

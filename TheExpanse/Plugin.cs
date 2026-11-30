@@ -170,12 +170,11 @@ namespace TheExpanse
         internal static ConfigEntry<float> TowingShipGap = null!, TowingTruckGap = null!, TowingTruckScale = null!, TowingTruckYaw = null!,
             TowingUiOffsetY = null!, TowingSitDistance = null!;
         internal static ConfigEntry<UnityEngine.Vector3> TowingTruckOffset = null!, TowingSeatPoint = null!;
-        internal static ConfigEntry<string> TowingSide = null!;
         internal static ConfigEntry<UnityEngine.Vector3> TowingWorkView = null!;
         internal static ConfigEntry<float> TowingWorkPitch = null!;
         internal static ConfigEntry<bool> TowingLights = null!;
         internal static ConfigEntry<float> TowingHeadlightLumens = null!, TowingFloodLumens = null!, TowingArmSpeed = null!, TowingArmMaxAngle = null!, TowingToolScale = null!, TowingLampScale = null!,
-            TowingCutterRange = null!, TowingScalpelSeconds = null!, TowingSawSeconds = null!, TowingSawRadius = null!,
+            TowingCutterRange = null!,
             TowingGrappleRange = null!, TowingGrappleLimit = null!, TowingTruckMass = null!;
 
         const float HauntingSeconds = 0.5f;
@@ -666,11 +665,9 @@ namespace TheExpanse
             TowingUiOffsetY = Config.Bind("Towing", "CheckboxOffsetY", 95f,
                 "Height of the Towing checkbox above the bottom center of the FreePlay ship selection screen, in UI units " +
                 "(only without FreePlayPlus: with it, the checkbox sits to the right of its Ghost Ship checkbox).");
-            TowingShipGap = Config.Bind("Towing", "ShipGapMeters", 25f,
-                "Room between the forks (the dry dock arms) and the side of the ship spawned beside them, in meters. The ship is " +
-                "pulled in closer if it would otherwise stick out of the enemy turrets' safe zone.");
-            TowingSide = Config.Bind("Towing", "Side", "Right",
-                "Which side of the forks the ship spawns on, looking out of the bay's open end: Right or Left.");
+            TowingShipGap = Config.Bind("Towing", "ShipGapAhead", 15f,
+                "Room between the truck's nose and the near end of the ship, which spawns right in front of it, between the forks, " +
+                "in meters.");
             TowingTruckGap = Config.Bind("Towing", "TruckGapMeters", 6f,
                 "Room between the Master Jack and the truck's tail, in meters.");
             TowingTruckScale = Config.Bind("Towing", "TruckScale", 2f,
@@ -696,18 +693,12 @@ namespace TheExpanse
                 "are twice this. Applies when the truck is built.");
             TowingLampScale = Config.Bind("Towing", "LampScale", 1f,
                 "Size of the truck's lamp housings (1: the bay's own floodlight, 2.3 m wide). Applies when the truck is built.");
-            TowingWorkView = Config.Bind("Towing", "ArmsViewPoint", new UnityEngine.Vector3(-7.5f, 5f, 0f),
+            TowingWorkView = Config.Bind("Towing", "ArmsViewPoint2", new UnityEngine.Vector3(-11.6f, -2.9f, 0.8f),
                 "The truck's third camera view (after outside and nose): where the camera is, in the truck model's own units " +
-                "(x along the truck, nose at -14; y up; z across): just behind the arms, above the nose.");
-            TowingWorkPitch = Config.Bind("Towing", "ArmsViewPitch", 35f,
+                "(x along the truck, nose at -14; y up; z across): low on the nose, between the arms' shoulders.");
+            TowingWorkPitch = Config.Bind("Towing", "ArmsViewPitch2", 12f,
                 "How far down the truck's arms view looks, in degrees below straight ahead.");
             TowingCutterRange = Config.Bind("Towing", "CutterRange", 80f, "How far the truck's laser cutters reach, in meters.");
-            TowingScalpelSeconds = Config.Bind("Towing", "ScalpelSeconds", 0.5f,
-                "How long the scalpel (right arm) has to stay on a part to cut it free, in seconds. It cuts every joint the part " +
-                "has, whatever its cut level.");
-            TowingSawSeconds = Config.Bind("Towing", "SawSeconds", 1f,
-                "How long the saw (left arm) has to stay on one spot to cut free every part of the ship within SawRadius, in seconds.");
-            TowingSawRadius = Config.Bind("Towing", "SawRadius", 2.5f, "How wide the saw cuts, in meters (a sphere's radius).");
             TowingGrappleRange = Config.Bind("Towing", "GrappleRange", 150f, "How far the truck's grapplers reach, in meters.");
             TowingGrappleLimit = Config.Bind("Towing", "GrappleLimitTonnes", 2000f, "The most the truck's grapplers can hold, in tonnes.");
             TowingTruckMass = Config.Bind("Towing", "TruckTonnes", 400f,
@@ -770,6 +761,8 @@ namespace TheExpanse
                 try { ShipSetup.OnShipSpawned(ev.ShipPreview); }
                 catch (Exception ex) { Log.LogError("[Setup] " + ex); }
                 GrowthCleanup.OnShipSpawned();
+                try { TowCutLevels.OnShipSpawned(); }
+                catch (Exception ex) { Log.LogError("[Towing] " + ex); }
                 TheExpanse.ReactorControl.OnShipSpawned();
             });
             // The moment a joint goes, for timing an injector's handle.
@@ -814,7 +807,7 @@ namespace TheExpanse
         private void OnDestroy() => _watcher?.Dispose();
 
         // Settings that are no longer used are dropped from the settings file (BepInEx keeps unknown lines otherwise).
-        static readonly string[] sRetired = { "Towing/SeatPoint", "Towing/SeatPoint2", "Towing/SeatPoint3","Towing/SeatOutMeters", "Towing/SitDistance", "Reactor/PulseSound", "Reactor/HapticDelay", "Reactor/HapticSeconds", "Reactor/BurnsParts", "Reactor/Damage",
+        static readonly string[] sRetired = { "Towing/ShipGapMeters", "Towing/Side", "Towing/ArmsViewPoint", "Towing/ArmsViewPitch", "Towing/ScalpelSeconds", "Towing/SawSeconds", "Towing/SawRadius", "Towing/SeatPoint","Towing/SeatPoint2", "Towing/SeatPoint3","Towing/SeatOutMeters", "Towing/SitDistance", "Reactor/PulseSound", "Reactor/HapticDelay", "Reactor/HapticSeconds", "Reactor/BurnsParts", "Reactor/Damage",
                                               "Reactor/SafeWindow", "Reactor/MinSafeSeconds", "Reactor/HandleTiming", "Reactor/PulsesPerLight", "Reactor/BurnInterval", "Reactor/EscalateMaxSeconds", "Reactor/EscalateMinSeconds", "Reactor/ResonanceHint", "Debug/FxGalleryKey", "Debug/FxGalleryBackKey", "Weapons/RailGunBeamScale", "Weapons/RailGunBlastScale", "Weapons/RailGunMuzzleBlast", "Weapons/RailGunBeamSize", "Weapons/TorpedoHatchHinge", "Stations/RailDamage", "Stations/LootValues", "Stations/ScannerGlow", "Stations/ScannerGlowRange", "Enemies/HeatPerRound", "Enemies/Turrets", "Enemies/Range", "Enemies/StationTurrets", "Enemies/PolarisTurrets", "Enemies/ShipTurrets", "Enemies/MinShipSize", "Enemies/TorpedoDelay", "Enemies/Size", "Enemies/TurnRate", "Enemies/Scatter", "Enemies/FireRate", "Enemies/DamagePerRound", "Enemies/SafeZone", "Enemies/SafeRadius", "Enemies/BurstAfterHit", "Weapons - Enemy/Range", "Weapons - Enemy/FireRange", "Weapons - Enemy/Scatter", "Weapons - Enemy/ScatterMeters" };
         private void RemoveRetiredSettings()
         {
@@ -879,7 +872,7 @@ namespace TheExpanse
             catch (Exception ex) { Log.LogError($"DeckBoots.Tick failed: {ex}"); }
             try { FlightSeat.Tick(); }
             catch (Exception ex) { Log.LogError("[Flight] " + ex); }
-            try { TowingToggleUI.Tick(); TowTruck.Tick(); TowTools.Tick(); TowGrapple.Tick(); }
+            try { TowingToggleUI.Tick(); TowTruck.Tick(); TowTools.Tick(); TowGrapple.Tick(); TowCutLevels.Tick(); }
             catch (Exception ex) { Log.LogError("[Towing] " + ex); }
             // Wait for the editor to finish writing before reading the file.
             if (sSettingsFileChanged)

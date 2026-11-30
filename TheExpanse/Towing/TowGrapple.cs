@@ -1,206 +1,429 @@
 using System.Collections.Generic;
+using System.Reflection;
+using BBI.Unity.Core.Utility;
 using BBI.Unity.Game;
+using BBI.Unity.Game.Data;
+using BBI.Unity.Game.Utilities;
+using HarmonyLib;
 using Unity.Entities;
 using UnityEngine;
 
 namespace TheExpanse
 {
-    // The tow truck's grapplers, in GRAPPLE mode: Fire shoots both legs' grapplers at the aim point (within [Towing]
-    // GrappleRange). They hold on (no push) until Interact (X / F) lets go; the hold stays through any other mode.
-    //
-    // What is held: a free piece (its own body) is towed by the game's physics; a piece the game holds fixed (the ship
-    // itself, or a heavy piece cut off it: every body in the same structure) is moved by the mod as one piece, with a
-    // speed of its own. Either way no more than [Towing] GrappleLimitTonnes.
-    //
-    // The line works like a rope between the truck's hips (the middle of its two legs' pivots) and the point held: as
-    // long as it is no longer than it was when it caught, nothing pulls; once it is pulled straight, the speed apart is
-    // shared out by weight (the truck, [Towing] TruckTonnes, against the load), so the truck drags the load, and a load
-    // still coasting when the truck slows comes on until the line is straight again and drags the truck. The legs hang
-    // toward the point held (TowArms), so they swing slack and straighten as the line does.
+    // The tow truck's grapple is the suit's own grapple (GrapplingHook and its LaserRope), run as in stock. In GRAPPLE mode
+    // at the truck's controls the suit has its grapple out and the stock grapple inputs are live (GrappleFire, Retract
+    // Beam); the rest of stock play is unchanged: what moves and how fast, by weight; momentum; a load let go keeps going;
+    // a hull too heavy pulls you to it. Only these are changed while you sit in the truck:
+    //   aim:        the grapple's screen raycast (GrappleRaycastSystem) is cast from the truck's leg grapplers toward the
+    //               aim cursor, not from the helmet;
+    //   the line:   drawn from the left leg's grapple gun (and a copy from the right leg's, drawn only);
+    //   the weight: the suit's weight in the grapple's mass sharing (RigidbodyUtils.MassRatio) is the truck's
+    //               ([Towing] TruckTonnes), the most it can move ([Towing] GrappleLimitTonnes) the grapple's mass range,
+    //               and the rope's pull on the suit (held in its seat) goes to the truck instead (FlightModel.Kick);
+    //   holding:    the grapple holds until Grapple Release (LB / B) rather than while the trigger is held, and through the
+    //               other modes; no push; the grapple is not let go when what it holds leaves the screen.
     internal static class TowGrapple
     {
-        static Rigidbody? sBody;                    // the body held (for a group: the one hit)
-        static readonly List<Rigidbody> sGroup = new List<Rigidbody>();     // a held-fixed structure moved by the mod
-        static Vector3 sLocal;                      // the point held, in the hit body's frame
-        static float sLength;                       // m, the line's length when it caught
-        static float sMass;                         // kg, the load
-        static Vector3 sGroupVelocity;
-        static LineRenderer? sLeftLine, sRightLine;
-        static Material? sLineMaterial;
+        static readonly FieldInfo? fRope = AccessTools.Field(typeof(GrapplingHook), "m_GrapplingRope");
+        static readonly FieldInfo? fBarrel = AccessTools.Field(typeof(GrapplingHook), "m_GrapplingGunBarrel");
+        static readonly FieldInfo? fInstance = AccessTools.Field(typeof(LaserRope), "mRopeInstance");
+        static readonly FieldInfo? fLevel = AccessTools.Field(typeof(LaserRope), "mCurrentRopeLevel");
+        static readonly FieldInfo? fLineParent = AccessTools.Field(typeof(LaserRope), "mLineRendererParent");
+        static readonly MethodInfo? mVisuals = AccessTools.Method(typeof(LaserRope), "HandleRopeVisuals");
+        static readonly PropertyInfo? pForceMode = AccessTools.Property(typeof(LaserRope), "PositionForceMode");
+        static readonly MethodInfo? mCalculate = AccessTools.Method(typeof(RigidbodyUtils), "CalculateMassRatio");
+
+        static GrapplingHook? sSuit;
+        static LaserRope? sSuitRope;
+        static LaserRope? sCopy;                  // the right leg's line, drawn only
+        static bool sEquipped, sOffsetSet;
+        static bool sCheckNext;
+        static float sNextReport, sKicked;
+        static int sPulls;
+        static float sForce, sRawMod;
+        static Vector3 sRawForce;
+        static int sRawSeen;
+        static string sModeSeen = "";
+        static readonly FieldInfo? fState = AccessTools.Field(typeof(LaserRope), "mRopeState");
+        static readonly FieldInfo? fSpring = AccessTools.Field(typeof(LaserRope), "m_RopeSpringStrength");
+        static readonly FieldInfo? fStretch = AccessTools.Field(typeof(LaserRope), "m_RopeStretchLength");
+        static RangeDefinition? sRange;
+
+        // the stock grapple inputs kept on while seated in GRAPPLE mode (FlightSeat switches the others off)
+        static readonly string[] Inputs = { GameplayActions.GameplayActionSet.GrappleFire.ToString(), GameplayActions.GameplayActionSet.RetractionModifier.ToString() };
+
+        static bool Piloting => TowTruck.Piloting;
+        static bool InMode => Piloting && Weapons.Allowed && Weapons.Mode == WeaponMode.Grapple;
 
         internal static bool Ready => TowTools.LeftGrapple != null || TowTools.RightGrapple != null;
-        internal static bool Holding => sBody != null;
-        internal static float LoadTonnes => sMass / 1000f;
-        internal static Vector3 HeldPoint => sBody != null ? sBody.transform.TransformPoint(sLocal) : Vector3.zero;
-        // for the HUD: a short line about the hold, and how taut the line is (0 slack .. 1 straight)
+        internal static bool Holding => sSuitRope != null && sSuitRope.IsInitialized && sSuit != null && sSuit.GrappledRigidbody != null;
+        internal static float LoadTonnes => Holding ? sSuit!.GrappledRigidbody.mass / 1000f : 0f;
+        internal static Vector3 HeldPoint => Holding ? sSuitRope!.EndPoint : Vector3.zero;
         internal static string Status { get; private set; } = "";
         internal static float StatusUntil { get; private set; }
-        internal static float Taut { get; private set; }
+        internal static float Taut => Holding ? 1f : 0f;
+        internal static string State => !Holding ? "" : sSuit!.GrappledMassRatio >= 1f ? "PULLING THE TRUCK" : "HELD";
+
+        internal static bool KeepsOn(string action) => InMode && !WeaponWheel.Open && System.Array.IndexOf(Inputs, action) >= 0;
 
         internal static void Reset()
         {
-            Release("level change", quiet: true);
-            if (sLeftLine != null) Object.Destroy(sLeftLine.gameObject);
-            if (sRightLine != null) Object.Destroy(sRightLine.gameObject);
-            sLeftLine = sRightLine = null;
+            Restore();
+            Threshold(false);
+            if (sCopy != null)
+            {
+                if (fLineParent?.GetValue(sCopy) is GameObject parent && parent != null) Object.Destroy(parent);
+                Object.Destroy(sCopy.gameObject);
+            }
+            sCopy = null; sSuit = null; sSuitRope = null; sEquipped = false;
+        }
+
+        static bool Find()
+        {
+            if (sSuit != null && sSuitRope != null) return true;
+            sSuit = Object.FindObjectOfType<GrapplingHook>();
+            sSuitRope = sSuit != null ? fRope?.GetValue(sSuit) as LaserRope : null;
+            return sSuit != null && sSuitRope != null;
+        }
+
+        // the line back on the suit's own gun
+        static void Restore()
+        {
+            if (sOffsetSet && sSuit != null && sSuitRope != null && fBarrel?.GetValue(sSuit) is Transform barrel) sSuitRope.SetStartAnchorVisualOffsetTransform(barrel);
+            sOffsetSet = false;
+        }
+
+        // Every frame (Update).
+        // The game makes every body at or over its kinematic mass threshold (HierarchyProcessor, from its hierarchy
+        // settings) unmovable until cuts bring it under. In the truck the threshold is the truck's limit
+        // ([Towing] GrappleLimitTonnes), so what the truck can move moves; out of it, the game's own again.
+        static float sStockThreshold = -1f;
+
+        static void Threshold(bool truck)
+        {
+            if (truck && sStockThreshold < 0f)
+            {
+                sStockThreshold = HierarchyProcessor.sKinematicMassThreshold;
+                HierarchyProcessor.sKinematicMassThreshold = Mathf.Max(sStockThreshold, Mathf.Max(1f, Plugin.TowingGrappleLimit.Value) * 1000f);
+                Plugin.Log.LogInfo($"[Towing] the game's kinematic mass threshold {sStockThreshold / 1000f:N1} t raised to {HierarchyProcessor.sKinematicMassThreshold / 1000f:N0} t while in the truck.");
+                Unpin();
+            }
+            else if (!truck && sStockThreshold >= 0f)
+            {
+                HierarchyProcessor.sKinematicMassThreshold = sStockThreshold;
+                Plugin.Log.LogInfo($"[Towing] the game's kinematic mass threshold back to {sStockThreshold / 1000f:N1} t.");
+                sStockThreshold = -1f;
+                Repin();
+            }
+        }
+
+        // The towed ship's parts whose own rigidbody setting makes them kinematic (the Kinematic tag, from the part's
+        // rigidbody asset or put on by the game): the tag taken off them and off the bodies they make up while in the truck,
+        // and the bodies under the truck's limit made free bodies, so the grapple beam moves them by weight; all put back
+        // out of the truck.
+        static readonly List<Entity> sUntagged = new List<Entity>();
+        static readonly List<Rigidbody> sFreed = new List<Rigidbody>();
+
+        static void Unpin()
+        {
+            var world = World.DefaultGameObjectInjectionWorld;
+            if (world == null) return;
+            var em = world.EntityManager;
+            sUntagged.Clear(); sFreed.Clear();
+            float limit = Mathf.Max(1f, Plugin.TowingGrappleLimit.Value) * 1000f;
+            var bodies = new HashSet<Rigidbody>();
+            int parts = 0;
+            foreach (var part in Object.FindObjectsOfType<StructurePart>())
+            {
+                if (!FlightModel.IsShipPart(part)) continue;
+                parts++;
+                var e = part.Entity;
+                if (e != Entity.Null && em.Exists(e) && em.HasComponent<Kinematic>(e)) { em.RemoveComponent<Kinematic>(e); sUntagged.Add(e); }
+                var body = part.GetComponentInParent<Rigidbody>();
+                if (body != null && body != TowTruck.Body) bodies.Add(body);
+            }
+            int heavy = 0;
+            foreach (var body in bodies)
+            {
+                var blueprint = body.GetComponent<EntityBlueprintComponent>();
+                if (blueprint != null && EntityBlueprintComponent.IsValid(blueprint) && em.Exists(blueprint.Entity) && em.HasComponent<Kinematic>(blueprint.Entity))
+                { em.RemoveComponent<Kinematic>(blueprint.Entity); sUntagged.Add(blueprint.Entity); }
+                if (!body.isKinematic) continue;
+                if (body.mass >= limit) { heavy++; continue; }
+                body.isKinematic = false;
+                body.interpolation = RigidbodyInterpolation.Interpolate;
+                sFreed.Add(body);
+            }
+            Plugin.Log.LogInfo($"[Towing] in the truck: the Kinematic tag taken off {sUntagged.Count} of the ship's {parts} part(s) and bodies; " +
+                               $"{sFreed.Count} of its {bodies.Count} bodies made free to move ({heavy} over the {limit / 1000f:N0} t limit left as they are).");
+        }
+
+        static void Repin()
+        {
+            var world = World.DefaultGameObjectInjectionWorld;
+            if (world != null)
+            {
+                var em = world.EntityManager;
+                foreach (var e in sUntagged) if (em.Exists(e) && !em.HasComponent<Kinematic>(e)) em.AddComponent<Kinematic>(e);
+            }
+            int n = 0;
+            foreach (var body in sFreed) if (body != null && !body.isKinematic) { body.isKinematic = true; n++; }
+            Plugin.Log.LogInfo($"[Towing] out of the truck: the Kinematic tag back on {sUntagged.Count} part(s) and bodies, {n} body(ies) kinematic again.");
+            sUntagged.Clear(); sFreed.Clear();
+        }
+
+        internal static void Tick()
+        {
+            Threshold(Piloting);
+            if (!Piloting)
+            {
+                // out of the truck the suit holds the line, as in stock (it runs from the suit's own gun again)
+                if (sOffsetSet && Holding) Plugin.Log.LogInfo("[Towing] grapple: out of the truck; the suit holds the line now.");
+                if (sOffsetSet) Restore();
+                sEquipped = false;
+                return;
+            }
+            if (!Find()) return;
+            // the line from the left leg's grapple gun while in the truck
+            if (!sOffsetSet && TowTools.LeftGrapple != null) { sSuitRope!.SetStartAnchorVisualOffsetTransform(TowTools.LeftGrapple); sOffsetSet = true; }
+            if (InMode && !sEquipped)
+            {
+                // the suit's grapple out (seated, the tool was put away); it stays out through the other modes, so a hold lasts
+                Main.EventSystem.Post(ForceEquipEvent.EquipSpecificEquipment(EquipmentController.Equipment.GrappleHook));
+                // and taken out of its holster: with the grapple already the tool picked, the line above changes nothing
+                Main.EventSystem.Post(ForceEquipEvent.GetEvent(ForceEquipEvent.EquipState.Equip));
+                sEquipped = true;
+                Plugin.Log.LogInfo("[Towing] grapple: the suit's grapple out, worked from the truck's legs.");
+            }
+            // diagnostic (until confirmed in game): each Fire press in GRAPPLE mode, and the frame after it
+            if (sCheckNext) { sCheckNext = false; Plugin.Log.LogInfo($"[Towing] grapple check, the frame after: beam {(sSuitRope!.IsInitialized ? "attached" : "not attached")}, holding '{(sSuit!.GrappledRigidbody != null ? sSuit.GrappledRigidbody.name : "nothing")}'."); }
+            if (InMode && FlightControls.WasPressed(FlightAction.Fire))
+            {
+                var equipment = Object.FindObjectOfType<EquipmentController>();
+                var action = LynxControls.Instance?.TryGetLoadedPlayerAction(LynxControls.ActionSetAndId.FromEnum(GameplayActions.GameplayActionSet.GrappleFire));
+                Plugin.Log.LogInfo($"[Towing] grapple check, Fire pressed: equipment {(equipment != null ? equipment.CurrentEquipment.ToString() : "?")} " +
+                                   $"(nothing out: {(equipment != null && equipment.IsNothingEquipped)}), GrappleFire action {(action == null ? "not loaded" : action.Enabled ? "on" : "OFF")} " +
+                                   $"(pressed {(action != null && action.WasPressed)}); aim hit '{(sSuit!.HitRigidbody != null ? sSuit.HitRigidbody.name : "nothing")}' at {sSuit.HitPoint} " +
+                                   $"({(sSuit.HitRigidbody != null ? $"{sSuit.HitRigidbody.mass / 1000f:N1} t, {(sSuit.HitRigidbody.isKinematic ? "kinematic" : "free")}" : "-")}); " +
+                                   $"beam {(sSuitRope!.IsInitialized ? "already attached" : "free")}, mode aim point {Pdc.AimPoint}.");
+                sCheckNext = true;
+            }
+            if (Holding && Time.unscaledTime >= sNextReport)
+            {
+                sNextReport = Time.unscaledTime + 1f;
+                sSuitRope!.GetForceMods(out float startMod, out float endMod);
+                var start = sSuitRope.StartAnchorData; var end = sSuitRope.EndAnchorData;
+                float distance = Vector3.Distance(start.WorldAttachPoint, end.WorldAttachPoint);
+                Plugin.Log.LogInfo($"[Towing] grapple: holding '{sSuit!.GrappledRigidbody.name}' ({sSuit.GrappledRigidbody.mass / 1000f:N1} t, {(sSuit.GrappledRigidbody.isKinematic ? "kinematic" : "free")}); " +
+                                   $"beam {sSuitRope.TotalLength:0.0} m, ends {distance:0.0} m apart; share: truck end {startMod:0.00}, load end {endMod:0.00}; " +
+                                   $"pulls on the suit {sPulls} (largest {sForce:0.000} as {sModeSeen}; {sKicked:0.00} m/s handed to the truck) in the last second; " +
+                                   $"beam state {fState?.GetValue(sSuitRope)}, spring {fSpring?.GetValue(sSuitRope)}, stretch {fStretch?.GetValue(sSuitRope)}, " +
+                                   $"suit end holds {start.IsManipulator}, load {(sSuit.GrappledRigidbody.isKinematic ? "kinematic" : "free")}; " +
+                                   $"raw on the suit: {sRawSeen} call(s), last force mod {sRawMod:R}, force {sRawForce} ({sRawForce.magnitude:0.000}); " +
+                                   $"truck {(FlightModel.UnderWay ? FlightModel.Parked ? "parked" : $"under way at {FlightModel.Speed:0.0} m/s" : "not flown yet")}.");
+                sPulls = 0; sKicked = 0f; sForce = 0f; sRawSeen = 0;
+            }
+            // safety: a load thrown off at runaway speed is let go and stopped (it went 10 million km once)
+            if (Holding && sSuit!.GrappledRigidbody.velocity.magnitude > RunawaySpeed)
+            {
+                var body = sSuit.GrappledRigidbody;
+                Plugin.Log.LogWarning($"[Towing] grapple beam: '{body.name}' running away at {body.velocity.magnitude:0} m/s: let go and stopped.");
+                sSuit.OnGrappleReleased();
+                body.velocity = Vector3.zero; body.angularVelocity = Vector3.zero;
+                return;
+            }
+            if (Holding && FlightControls.WasPressed(FlightAction.GrappleRelease))
+            {
+                sSuit!.OnGrappleReleased();
+                Note("RELEASED");
+                Plugin.Log.LogInfo("[Towing] grapple let go (Grapple Release).");
+            }
         }
 
         static void Note(string text) { Status = text; StatusUntil = Time.unscaledTime + 3f; }
 
-        // Every frame while seated (Update): fire and let go.
-        internal static void Tick()
-        {
-            if (!TowTruck.Present || !Weapons.Allowed || Weapons.Mode != WeaponMode.Grapple || WeaponWheel.Open) return;
-            if (FlightControls.WasPressed(FlightAction.StandUp) || (LynxControls.Instance != null && LynxControls.Instance.GetInputWasPressed(GameplayActions.GameplayActionSet.Interact)))
-            {
-                if (Holding) Release("Interact");
-                return;
-            }
-            if (!Holding && FlightControls.WasPressed(FlightAction.Fire)) Fire();
-        }
-
-        static Vector3 Hips()
-        {
-            var t = TowTruck.Transform;
-            var l = TowArms.Get("LeftLeg"); var r = TowArms.Get("RightLeg");
-            if (t == null) return Vector3.zero;
-            if (l == null || r == null) return t.TransformPoint(new Vector3(-9f, -4.2f, 0.2f));
-            return t.TransformPoint((l.PivotLocal + r.PivotLocal) * 0.5f);
-        }
-
-        static void Fire()
-        {
-            var hips = Hips();
-            float range = Mathf.Max(5f, Plugin.TowingGrappleRange.Value);
-            var collider = Pdc.AimCollider;
-            if (!Pdc.AimHit || collider == null || TowTruck.IsTruck(collider)) { Note("NOTHING TO GRAPPLE"); return; }
-            var at = Pdc.AimPoint;
-            float distance = Vector3.Distance(hips, at);
-            if (distance > range) { Note($"OUT OF RANGE ({distance:0} M, {range:0} M MAX)"); return; }
-            var body = collider.attachedRigidbody;
-            if (body == null) { Note("CAN'T HOLD THAT"); return; }
-            sGroup.Clear();
-            float mass = body.mass;
-            if (body.isKinematic)
-            {
-                // held fixed by the game: the whole structure it is part of goes as one piece
-                Collect(body);
-                mass = 0f;
-                foreach (var b in sGroup) mass += b.mass;
-            }
-            float limit = Mathf.Max(1f, Plugin.TowingGrappleLimit.Value) * 1000f;
-            if (mass > limit)
-            {
-                Note($"TOO HEAVY: {mass / 1000f:N0} T ({limit / 1000f:N0} T MAX)");
-                Plugin.Log.LogInfo($"[Towing] grapple: '{body.name}' and what goes with it weigh {mass / 1000f:N0} t, over the {limit / 1000f:N0} t limit.");
-                sGroup.Clear();
-                return;
-            }
-            sBody = body;
-            sLocal = body.transform.InverseTransformPoint(at);
-            sLength = Mathf.Max(1f, distance);
-            sMass = Mathf.Max(1f, mass);
-            sGroupVelocity = Vector3.zero;
-            Note($"GRAPPLED: {sMass / 1000f:N0} T");
-            Plugin.Log.LogInfo($"[Towing] grapple: holding '{body.name}' at {at}, {sMass / 1000f:N1} t" +
-                               (sGroup.Count > 0 ? $" ({sGroup.Count} body(ies) the game holds fixed, moved together)" : " (a free body)") +
-                               $"; line {sLength:0.0} m.");
-        }
-
-        // Every body held fixed in the same structure as this one (or just it).
-        static void Collect(Rigidbody body)
-        {
-            sGroup.Add(body);
-            var world = World.DefaultGameObjectInjectionWorld;
-            if (world == null) return;
-            var em = world.EntityManager;
-            int key = 0; bool haveKey = false;
-            foreach (var part in body.GetComponentsInChildren<StructurePart>())
-                if (part != null && FlightModel.TryGraphKey(em, part.Entity, out key)) { haveKey = true; break; }
-            if (!haveKey) return;
-            foreach (var other in Object.FindObjectsOfType<Rigidbody>())
-            {
-                if (other == null || other == body || !other.isKinematic || TowTruck.IsTruck(other.GetComponentInChildren<Collider>())) continue;
-                foreach (var part in other.GetComponentsInChildren<StructurePart>())
-                    if (part != null && FlightModel.TryGraphKey(em, part.Entity, out int k) && k == key) { sGroup.Add(other); break; }
-            }
-        }
-
-        static void Release(string why, bool quiet = false)
-        {
-            if (sBody == null) return;
-            if (!quiet) { Note("RELEASED"); Plugin.Log.LogInfo($"[Towing] grapple let go ({why})."); }
-            sBody = null;
-            sGroup.Clear();
-            Taut = 0f;
-            foreach (var limb in TowArms.Limbs) if (limb.Kind == TowArms.Kind.Leg) limb.PullTo = null;
-        }
-
-        // Every physics step, after the flight model has moved the truck: the line.
-        internal static void FixedStep()
-        {
-            if (sBody == null) return;
-            if (!TowTruck.Present) { Release("no truck"); return; }
-            float dt = Time.fixedDeltaTime;
-            // a held-fixed load coasts at its own speed
-            if (sGroup.Count > 0 && sGroupVelocity.sqrMagnitude > 1e-8f)
-            {
-                var move = sGroupVelocity * dt;
-                foreach (var b in sGroup) if (b != null) b.MovePosition(b.position + move);
-            }
-            var a = Hips();
-            var bPoint = sBody.transform.TransformPoint(sLocal) + (sGroup.Count > 0 ? sGroupVelocity * dt : Vector3.zero);
-            var d = bPoint - a;
-            float dist = d.magnitude;
-            Taut = Mathf.Clamp01(dist / sLength);
-            if (dist <= sLength || dist < 1e-4f) return;
-            var n = d / dist;
-            // the truck: moved by the flight model (a parked truck holds still, like an anchor)
-            bool truckMoves = FlightModel.UnderWay && !FlightModel.Parked;
-            float truckMass = Mathf.Max(1f, Plugin.TowingTruckMass.Value) * 1000f;
-            var vA = truckMoves ? FlightModel.PointVelocity(a) : Vector3.zero;
-            var vB = sGroup.Count > 0 ? sGroupVelocity : sBody.GetPointVelocity(bPoint);
-            // the speed apart along the line, plus a little to take up the stretch
-            float apart = Vector3.Dot(vB - vA, n) + (dist - sLength) * 0.2f / dt;
-            if (apart <= 0f) return;
-            float inverseA = truckMoves ? 1f / truckMass : 0f, inverseB = 1f / sMass;
-            float impulse = apart / (inverseA + inverseB);
-            if (truckMoves) FlightModel.Kick(n * (impulse * inverseA));
-            if (sGroup.Count > 0) sGroupVelocity -= n * (impulse * inverseB);
-            else sBody.AddForceAtPosition(-n * impulse, bPoint, ForceMode.Impulse);
-        }
-
-        // Every frame (LateUpdate): the legs hang toward the point held, the lines drawn.
+        // Every frame (LateUpdate): the legs hang toward the point held; the right leg's line drawn.
         internal static void Frame()
         {
-            bool on = sBody != null && TowTruck.Present;
-            var held = on ? HeldPoint : Vector3.zero;
+            bool holding = Piloting && Holding;
+            var held = holding ? HeldPoint : Vector3.zero;
             foreach (var limb in TowArms.Limbs)
-                if (limb.Kind == TowArms.Kind.Leg) limb.PullTo = on ? held : (Vector3?)null;
-            DrawLine(ref sLeftLine, TowTools.LeftGrapple, on, held);
-            DrawLine(ref sRightLine, TowTools.RightGrapple, on, held);
+                if (limb.Kind == TowArms.Kind.Leg) limb.PullTo = holding ? held : (Vector3?)null;
+            DrawCopy(holding);
         }
 
-        static void DrawLine(ref LineRenderer? line, Transform? muzzle, bool on, Vector3 to)
+        static void DrawCopy(bool holding)
         {
-            if (!on || muzzle == null) { if (line != null && line.enabled) line.enabled = false; return; }
-            if (line == null)
+            if (!holding || TowTools.RightGrapple == null || TowTruck.Body == null)
             {
-                if (sLineMaterial == null) sLineMaterial = TowCutter.Glow(new Color(0.35f, 1f, 0.5f));
-                var go = new GameObject("TheExpanse_GrappleLine");
-                line = go.AddComponent<LineRenderer>();
-                line.positionCount = 2;
-                line.useWorldSpace = true;
-                line.sharedMaterial = sLineMaterial;
-                line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                line.receiveShadows = false;
-                line.startWidth = line.endWidth = 0.25f;
+                if (sCopy != null && sCopy.IsInitialized) sCopy.ReleaseRope(LaserRope.RopeReleaseType.LetGo);
+                return;
             }
-            line.enabled = true;
-            line.SetPosition(0, muzzle.position);
-            line.SetPosition(1, to);
-            float w = 0.15f + 0.25f * Taut * Taut;
-            line.startWidth = line.endWidth = w;
+            if (sCopy == null) sCopy = MakeCopy();
+            if (sCopy == null || mVisuals == null) return;
+            var body = sSuit!.GrappledRigidbody;
+            if (!sCopy.IsInitialized)
+            {
+                sCopy.SetStartAnchorVisualOffsetTransform(TowTools.RightGrapple);
+                var muzzle = TowTools.RightGrapple.position;
+                if (!sCopy.InitializeRope(TowTruck.Body, body, null, sSuit.GrappledStructurePart, muzzle, HeldPoint, false, false,
+                                          new RangeDefinition(0f, 1f), (HeldPoint - muzzle).normalized, sSuit.GrappledRigidbodyNormal)) return;
+            }
+            try { mVisuals.Invoke(sCopy, null); } catch { }
         }
+
+        // The right leg's line: a copy of the suit's rope (its settings and look), its own physics off (drawn only).
+        static LaserRope? MakeCopy()
+        {
+            if (sSuitRope == null) return null;
+            var go = new GameObject("TheExpanse_TowRopeRight");
+            go.SetActive(false);
+            var rope = go.AddComponent<LaserRope>();
+            for (var t = typeof(LaserRope); t != null && t != typeof(MonoBehaviour); t = t.BaseType)
+                foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (f.IsNotSerialized || f.IsInitOnly) continue;
+                    if (!f.IsPublic && f.GetCustomAttribute<SerializeField>() == null) continue;
+                    try { f.SetValue(rope, f.GetValue(sSuitRope)); } catch { }
+                }
+            go.SetActive(true);
+            rope.enabled = false;
+            if (fInstance?.GetValue(sSuitRope) is List<GrappleLineSettingsAsset> lines && lines != null)
+                rope.SetRopesInstance(lines, fLevel?.GetValue(sSuitRope) is int level ? level : 0);
+            return rope;
+        }
+
+        static float TruckMass => Mathf.Max(1f, Plugin.TowingTruckMass.Value) * 1000f;
+
+        // ---- the changes to stock, while seated in the truck ----------------------------------------------------------------
+
+        // aim: the grapple's raycast from the leg grapplers toward the aim cursor
+        [HarmonyPatch(typeof(RaycastSystem), "OnUpdate")]
+        static class AimFromLegs
+        {
+            static void Prefix(RaycastSystem __instance, out (bool moved, Vector3 position, Quaternion rotation) __state)
+            {
+                __state = default;
+                if (!(__instance is GrappleRaycastSystem) || !InMode) return;
+                var camera = LynxCameraController.MainCamera;
+                var l = TowTools.LeftGrapple; var r = TowTools.RightGrapple;
+                if (camera == null || (l == null && r == null)) return;
+                var from = l != null && r != null ? (l.position + r.position) * 0.5f : (l ?? r)!.position;
+                var dir = Pdc.AimPoint - from;
+                if (dir.sqrMagnitude < 1e-4f) return;
+                var t = camera.transform;
+                __state = (true, t.position, t.rotation);
+                t.SetPositionAndRotation(from, Quaternion.LookRotation(dir, TowTruck.Transform != null ? TowTruck.Transform.up : Vector3.up));
+            }
+
+            static void Postfix((bool moved, Vector3 position, Quaternion rotation) __state)
+            {
+                if (!__state.moved) return;
+                var camera = LynxCameraController.MainCamera;
+                if (camera != null) camera.transform.SetPositionAndRotation(__state.position, __state.rotation);
+            }
+        }
+
+        // the weight: the truck's, not the suit's
+        [HarmonyPatch(typeof(RigidbodyUtils), nameof(RigidbodyUtils.MassRatio))]
+        static class TruckWeight
+        {
+            static bool Prefix(Rigidbody m1, Rigidbody m2, ref float forceRatio1, ref float forceRatio2, RangeDefinition relevantM1MassRange)
+            {
+                var suit = FlightSeat.PlayerBody;
+                if (!Piloting || suit == null || mCalculate == null || m1 == null || m2 == null || (m1 != suit && m2 != suit)) return true;
+                float mass1 = m1 == suit ? TruckMass : m1.mass, mass2 = m2 == suit ? TruckMass : m2.mass;
+                bool k1 = m1 != suit && m1.isKinematic, k2 = m2 != suit && m2.isKinematic;
+                var args = new object?[] { mass1, mass2, k1, k2, 0f, 0f, relevantM1MassRange };
+                mCalculate.Invoke(null, args);
+                forceRatio1 = (float)args[4]!; forceRatio2 = (float)args[5]!;
+                return false;
+            }
+        }
+
+        // the most it can move: [Towing] GrappleLimitTonnes
+        [HarmonyPatch(typeof(GrapplingHookBuffableData), nameof(GrapplingHookBuffableData.GrappledMassRange), MethodType.Getter)]
+        static class TruckLimit
+        {
+            static void Postfix(ref RangeDefinition __result)
+            {
+                if (__result == null) return;
+                if (__result != sRange) sStockMax = __result.Max;      // the suit's own (its upgrades), for the beam's strength
+                if (!Piloting) return;
+                float max = Mathf.Max(1f, Plugin.TowingGrappleLimit.Value) * 1000f;
+                if (sRange == null || sRange.Min != __result.Min || sRange.Max != max) sRange = new RangeDefinition(__result.Min, max);
+                __result = sRange;
+            }
+        }
+
+        // holding: until Grapple Release, not while the trigger is held
+        [HarmonyPatch(typeof(GrapplingHookBuffableData), nameof(GrapplingHookBuffableData.GrappleButtonToggle), MethodType.Getter)]
+        static class HoldUntilRelease
+        {
+            static void Postfix(ref bool __result) { if (Piloting) __result = true; }
+        }
+
+        // what it holds may be off the screen (behind the truck, from the outside view): not let go for that
+        [HarmonyPatch(typeof(GrapplingHook), "CheckIfObjectInBounds")]
+        static class KeepOffScreen
+        {
+            static bool Prefix() => !Piloting;
+        }
+
+        // the beam's push on the load: as strong for the truck as the suit's is for the suit (the stock beam's spring is
+        // a force, tuned for the suit; the truck's is that times its weight over the suit's)
+        static bool sScaleLogged;
+
+        [HarmonyPatch(typeof(LaserRope), "ApplyPositionForce")]
+        static class TruckStrength
+        {
+            // The stock push stays as it is, at the beam's point (so the load swings as stock); a load heavier than the
+            // heaviest the suit's beam can move gets the rest of what it needs to answer as that one does, at its center
+            // of mass, so no extra turning (a push far off the center of a long hull spun it up and threw it off).
+            static void Postfix(LaserRope __instance, LaserRope.AnchorData forceAnchor, LaserRope.AnchorData connectedAnchor, float forceMod, Vector3 force)
+            {
+                var suit = FlightSeat.PlayerBody;
+                var load = forceAnchor.Anchor;
+                if (!Piloting || suit == null || load == null || connectedAnchor.Anchor != suit || load == suit || load.isKinematic || forceMod == 0f) return;
+                float reference = Mathf.Max(1f, sStockMax);
+                float scale = Mathf.Clamp(load.mass / reference, 1f, MaxScale);
+                if (scale <= 1f) return;
+                var mode = pForceMode?.GetValue(__instance) is ForceMode m ? m : ForceMode.Force;
+                load.AddForce(force * forceMod * (scale - 1f), mode);
+                if (!sScaleLogged) { sScaleLogged = true; Plugin.Log.LogInfo($"[Towing] grapple beam: {load.mass / 1000f:N1} t load pushed x{scale:N1} " +
+                                                         $"(as the heaviest the suit's beam moves, {reference / 1000f:N1} t), the extra at its center of mass ({mode})."); }
+            }
+        }
+        const float MaxScale = 2000f;
+        const float RunawaySpeed = 300f;     // m/s
+        static float sStockMax = 1000f;
+
+        // the beam's pull on the suit (held in its seat) goes to the truck
+        [HarmonyPatch(typeof(LaserRope), "ApplyPositionForce")]
+        static class PullTheTruck
+        {
+            static void Postfix(LaserRope __instance, LaserRope.AnchorData forceAnchor, LaserRope.AnchorData connectedAnchor, float forceMod, Vector3 force)
+            {
+                var suit = FlightSeat.PlayerBody;
+                if (Piloting && suit != null && forceAnchor.Anchor == suit) { sRawMod = forceMod; sRawForce = force; sRawSeen++; }
+                if (!Piloting || suit == null || forceMod == 0f || forceAnchor.Anchor != suit || forceAnchor.Anchor == connectedAnchor.Anchor) return;
+                if (!FlightModel.UnderWay || FlightModel.Parked) return;
+                var applied = force * forceMod;
+                var mode = pForceMode?.GetValue(__instance) is ForceMode m ? m : ForceMode.Acceleration;
+                float dt = Time.fixedDeltaTime;
+                Vector3 change = mode switch
+                {
+                    ForceMode.Force => applied / TruckMass * dt,
+                    ForceMode.Impulse => applied / TruckMass,
+                    ForceMode.VelocityChange => applied,
+                    _ => applied * dt,          // Acceleration
+                };
+                FlightModel.Kick(change);
+                sPulls++; sKicked += change.magnitude; sForce = Mathf.Max(sForce, applied.magnitude); sModeSeen = mode.ToString();
+            }
+        }
+
+        // Physics is the stock rope's own.
+        internal static void FixedStep() { }
     }
 }

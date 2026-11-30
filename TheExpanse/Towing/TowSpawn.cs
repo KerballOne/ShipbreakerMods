@@ -8,10 +8,9 @@ using UnityEngine.ResourceManagement.AsyncOperations;
 
 namespace TheExpanse
 {
-    // Towing, part 1: in FreePlay with [Towing] Towing on, the ship spawns outside the bay, beside the forks (the dry
-    // dock arms, measured from the loaded bay), ShipGapMeters clear of them, on the [Towing] Side asked for, and kept
-    // inside the enemy turrets' safe bubble round the bay. BiggerBays sizes the bay for a ship outside it as if it were
-    // centered, and leaves the jacks where they are.
+    // Towing, part 1: in FreePlay with [Towing] Towing on, the ship spawns right in front of the truck (which waits
+    // behind the Master Jack, nose to the bay's open end), ShipGapAhead past its nose, between the forks' long prongs:
+    // outside the bay's floor, so BiggerBays sizes the bay for it as if it were centered and leaves the jacks be.
     //
     // A ship is built at the spawn point it is handed (ShipRandomizationHelper.SpawnShipAsync), and everything in it
     // (rooms, joints, entities) is made where its parts are as it spawns, so the point is moved before the ship exists.
@@ -65,52 +64,22 @@ namespace TheExpanse
                 Plugin.Log.LogWarning("[Towing] could not measure the ship; it spawns where the game puts it, no truck.");
                 return;
             }
-            // beside the forks (the dry dock arms), level with their middle, ShipGapMeters clear of their outer side
-            var forks = ForksBox();
-            bool right = !string.Equals(Plugin.TowingSide.Value, "Left", System.StringComparison.OrdinalIgnoreCase);
-            float gap = Mathf.Max(0f, Plugin.TowingShipGap.Value);
-            float x = right ? forks.max.x + gap + box.extents.x : forks.min.x - gap - box.extents.x;
-            var target = new Vector3(x, box.center.y, forks.center.z);
-            // kept inside the enemy turrets' safe bubble round the bay: pulled in toward the forks if it would stick out
-            var bayRoot = SceneLookup.Root(BackgroundConstants.BayRootObjectName);
-            var bay = bayRoot != null ? bayRoot.position : Vector3.zero;
-            float safe = Mathf.Max(0f, Plugin.EnemySafeRadius.Value) - box.extents.magnitude;
-            var flat = new Vector2(target.x - bay.x, target.z - bay.z);
-            if (safe > 0f && flat.magnitude > safe)
+            // right in front of the truck: lined up with its nose (the Master Jack's middle across and in height),
+            // ShipGapAhead past it, between the forks' long prongs
+            if (!TowTruck.PlannedNose(out var nose))
             {
-                float maxX = Mathf.Sqrt(Mathf.Max(0f, safe * safe - flat.y * flat.y));
-                float pulled = bay.x + (right ? maxX : -maxX);
-                Plugin.Log.LogWarning($"[Towing] beside the forks the ship would stick out of the safe zone ({Plugin.EnemySafeRadius.Value:0} m round the bay): " +
-                                      $"pulled in from x {target.x:0} to {pulled:0}.");
-                target.x = pulled;
+                Plugin.Log.LogWarning("[Towing] no Master Jack in the bay: the ship spawns where the game puts it, no truck.");
+                return;
             }
+            float gap = Mathf.Max(0f, Plugin.TowingShipGap.Value);
+            var target = new Vector3(nose.x, nose.y, nose.z + gap + box.extents.z);
             var shift = target - box.center;
             spawn = new RigidTransform(spawn.rot, spawn.pos + (float3)shift);
             box.center += shift;
             PlannedBox = box;
             Active = true;
-            Plugin.Log.LogInfo($"[Towing] '{shipPreview.ShipName}' moved by {shift} to the {(right ? "right" : "left")} of the forks " +
-                               $"(forks x {forks.min.x:0} to {forks.max.x:0}, z {forks.min.z:0} to {forks.max.z:0}): it reaches x {box.min.x:0} to {box.max.x:0}, " +
-                               $"z {box.min.z:0} to {box.max.z:0}; {Vector3.Distance(box.center, bay):0} m from the bay's root at {bay}.");
-        }
-
-        // The forks: every drawn piece of the bay's station from the dry docks on (z 50 to 170), the tall antennas left out.
-        static Bounds ForksBox()
-        {
-            var fallback = new Bounds(new Vector3(-5.5f, 0f, 106f), new Vector3(160f, 80f, 113f));
-            var root = SceneLookup.Root(BackgroundConstants.BayRootObjectName);
-            if (root == null) { Plugin.Log.LogWarning("[Towing] no 'Work Bays' in the scene: the forks' size is guessed."); return fallback; }
-            var box = new Bounds(); bool any = false; int n = 0;
-            foreach (var r in root.GetComponentsInChildren<Renderer>())
-            {
-                if (r == null || !r.enabled || r is ParticleSystemRenderer) continue;
-                var b = r.bounds;
-                if (b.size.magnitude > 400f || b.center.z < 50f || b.center.z > 170f) continue;
-                if (!any) { box = b; any = true; } else box.Encapsulate(b);
-                n++;
-            }
-            if (Plugin.TowingLog.Value) Plugin.Log.LogInfo($"[Towing] the forks: {n} piece(s), x {box.min.x:0} to {box.max.x:0}, y {box.min.y:0} to {box.max.y:0}, z {box.min.z:0} to {box.max.z:0}.");
-            return any ? box : fallback;
+            Plugin.Log.LogInfo($"[Towing] '{shipPreview.ShipName}' moved by {shift} to right in front of the truck (its nose at {nose}): " +
+                               $"it reaches x {box.min.x:0} to {box.max.x:0}, z {box.min.z:0} to {box.max.z:0} ({box.size.z:0} m long).");
         }
 
         // The ship's box in the world, from its modules' prefabs placed at the spawn point.

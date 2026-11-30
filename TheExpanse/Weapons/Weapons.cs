@@ -26,7 +26,7 @@ namespace TheExpanse
             {
                 var pad = InControl.InputManager.ActiveDevice;
                 // the truck's cutter: the right mouse button is the saw's trigger, so only the pad's Look looks
-                return Mode == WeaponMode.Cutter ? FlightControls.PadHeld(FlightAction.Look) : FlightControls.Held(FlightAction.Look);
+                return Mode == WeaponMode.Cutter || Mode == WeaponMode.Grapple ? FlightControls.PadHeld(FlightAction.Look) : FlightControls.Held(FlightAction.Look);
             }
         }
 
@@ -44,9 +44,15 @@ namespace TheExpanse
         internal static bool ArmsMode => Mode == WeaponMode.Cutter && TowTruck.Present;
         static string NameOf(WeaponMode mode) => Names[(int)mode];
 
-        // The wheel's four slots (and keys 1-4): the ship's weapons, or the truck's tools.
-        static readonly WeaponMode[] ShipSlots = { WeaponMode.Helm, WeaponMode.Pdc, WeaponMode.Torpedo, WeaponMode.RailGun };
-        static readonly WeaponMode[] TruckSlots = { WeaponMode.Helm, WeaponMode.Cutter, WeaponMode.Grapple, WeaponMode.Pdc };
+        // Keys 1-4: the ship's weapons, or the truck's tools, in order.
+        static readonly WeaponMode[] ShipKeys = { WeaponMode.Helm, WeaponMode.Pdc, WeaponMode.Torpedo, WeaponMode.RailGun };
+        static readonly WeaponMode[] TruckKeys = { WeaponMode.Helm, WeaponMode.Cutter, WeaponMode.Grapple, WeaponMode.Pdc };
+        internal static WeaponMode KeyMode(int key) => (TowTruck.Present ? TruckKeys : ShipKeys)[Mathf.Clamp(key, 0, 3)];
+        // The wheel's four segments, clockwise from the top: the same order, turned so HELM is always at the bottom.
+        static readonly WeaponMode[] ShipSlots = { WeaponMode.Torpedo, WeaponMode.RailGun, WeaponMode.Helm, WeaponMode.Pdc };
+        // the truck's as the suit's own wheel: the cutter and grapple where the suit has them, HELM at the bottom (the demo
+        // charges' place), PDC on the left (the scanner's)
+        static readonly WeaponMode[] TruckSlots = { WeaponMode.Cutter, WeaponMode.Grapple, WeaponMode.Helm, WeaponMode.Pdc };
         internal static WeaponMode SlotMode(int slot) => (TowTruck.Present ? TruckSlots : ShipSlots)[Mathf.Clamp(slot, 0, 3)];
         internal static int SlotOf(WeaponMode mode) => Mathf.Max(0, System.Array.IndexOf(TowTruck.Present ? TruckSlots : ShipSlots, mode));
 
@@ -110,10 +116,10 @@ namespace TheExpanse
             if (WeaponWheel.Open) return;
             // 1-4 as on the suit, not with Alt (setup mode's keys)
             if (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) return;
-            if (FlightControls.WasPressed(FlightAction.Helm)) SetMode(SlotMode(0), "its input");
-            else if (FlightControls.WasPressed(FlightAction.Pdc)) SetMode(SlotMode(1), "its input");
-            else if (FlightControls.WasPressed(FlightAction.Torpedo)) SetMode(SlotMode(2), "its input");
-            else if (FlightControls.WasPressed(FlightAction.RailGun)) SetMode(SlotMode(3), "its input");
+            if (FlightControls.WasPressed(FlightAction.Helm)) SetMode(KeyMode(0), "its input");
+            else if (FlightControls.WasPressed(FlightAction.Pdc)) SetMode(KeyMode(1), "its input");
+            else if (FlightControls.WasPressed(FlightAction.Torpedo)) SetMode(KeyMode(2), "its input");
+            else if (FlightControls.WasPressed(FlightAction.RailGun)) SetMode(KeyMode(3), "its input");
         }
 
         // Leaving the seat: back to the helm, wheel shut.

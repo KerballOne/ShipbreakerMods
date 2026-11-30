@@ -18,7 +18,8 @@ namespace TheExpanse
     //       the segment pointed at, the same way as in the suit;
     //   release: the segment highlighted (its mSelect) picks the mode; the wheel is closed "without swap", so the suit's
     //       tool never changes, and the labels are put back.
-    // Segments clockwise from the top: Helm, PDC, Torpedo, Rail gun (as many as the wheel has, up to four).
+    // Segments clockwise from the top (Weapons.SlotMode): Torpedo, Rail gun, Helm (always at the bottom), PDC; on the tow
+    // truck Cutter, Grapple, Helm, PDC (the suit wheel's cutter, grapple, demo and scanner places).
     internal static class WeaponWheel
     {
         static ToolSelectionUIController? sWheel;
@@ -145,7 +146,7 @@ namespace TheExpanse
                 Hide(h.DurabilityCircle);
                 Hide(h.DurabilityBar);
                 // the slice's "100%" under its label shows the weapon's ammunition left instead (none on HELM)
-                var ammo = i >= 1 && i < 4 && h.DurabilityMirrorText != null ? h.DurabilityMirrorText.GetComponent<TMP_Text>() : null;
+                var ammo = i < 4 && Weapons.SlotMode(i) != WeaponMode.Helm && h.DurabilityMirrorText != null ? h.DurabilityMirrorText.GetComponent<TMP_Text>() : null;
                 if (ammo != null && Weapons.Has(Weapons.SlotMode(i)))
                 {
                     sAmmo.Add((ammo, ammo.text, i));

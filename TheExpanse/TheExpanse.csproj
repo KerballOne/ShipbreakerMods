@@ -19,6 +19,9 @@
     <Reference Include="BBI.Unity.Game"
                HintPath="$(GameDir)\Shipbreaker_Data\Managed\BBI.Unity.Game.dll"
                Private="false" />
+    <Reference Include="BBI.Unity.Core"
+               HintPath="$(GameDir)\Shipbreaker_Data\Managed\BBI.Unity.Core.dll"
+               Private="false" />
     <Reference Include="Carbon.Core"
                HintPath="$(GameDir)\Shipbreaker_Data\Managed\Carbon.Core.dll"
                Private="false" />

@@ -23,7 +23,7 @@ namespace TheExpanse
         ThrottleUp, ThrottleDown, FullThrottle, CutThrottle, HoldAttitude, FlipAndBurn,
         Look, ChangeView, StandUp,
         Fire, WeaponWheel, Helm, Pdc, Torpedo, RailGun,
-        FireLeft,
+        FireLeft, SawTurn, GrappleRelease,
     }
 
     internal static class FlightControls
@@ -67,7 +67,8 @@ namespace TheExpanse
             Def(FlightAction.HoldAttitude, "Hold Attitude", "T", "None", "DPadUp"),
             Def(FlightAction.FlipAndBurn, "Flip and Burn", "G", "None", "DPadLeft"),
             Def(FlightAction.Look, "Look Around (Hold)", "RightButton", "None", "CommandGamepad"),
-            Def(FlightAction.ChangeView, "Change View", "V", "None", "DPadRight"),
+            // the right bumper (the D-pad's right is the tow truck saw's turn, as the suit cutter's mode button is there)
+            Def(FlightAction.ChangeView, "Change View", "V", "None", "RightBumper"),
             Def(FlightAction.StandUp, "Stand Up", "F", "None", "Action3"),
             Def(FlightAction.Fire, "Fire", "LeftButton", "None", "RightTrigger"),
             Def(FlightAction.WeaponWheel, "Weapon Wheel (Hold)", "R", "None", "Action4"),
@@ -77,6 +78,11 @@ namespace TheExpanse
             Def(FlightAction.RailGun, "Rail Gun", "Key4", "None", "NoneGamepad"),
             // the tow truck's cutter mode: Fire works the right arm's scalpel, this the left arm's saw
             Def(FlightAction.FireLeft, "Fire Left (Tow Truck Saw)", "RightButton", "None", "LeftTrigger"),
+            // the suit's own Rotate Angle is the right mouse button, G and LT; the first and last fire the truck's saw, so G
+            // and the D-pad's right (G is Flip and Burn's too: in cutter mode it turns the saw instead)
+            Def(FlightAction.SawTurn, "Rotate Saw Cut (Tow Truck)", "G", "None", "DPadRight"),
+            // the tow truck's grapple mode: lets go of what the grapplers hold (both bumpers are free while seated)
+            Def(FlightAction.GrappleRelease, "Grapple Release (Tow Truck)", "B", "None", "LeftBumper"),
         };
 
         static Action Def(FlightAction id, string name, string key, string alt, string pad) =>
@@ -134,6 +140,7 @@ namespace TheExpanse
             (FlightAction.RollRight, "E,None,RightBumper"),
             (FlightAction.Brake, "LeftControl,Q,LeftBumper"),
             (FlightAction.BrakeTogether, "None,E,RightBumper"),
+            (FlightAction.ChangeView, "V,None,DPadRight"),
         };
 
         // ---- the slots as text ----------------------------------------------------------------------------------------

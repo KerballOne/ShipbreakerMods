@@ -450,7 +450,7 @@ namespace TheExpanse
             PlaceMark(sScalpelMark, cutter, TowCutter.Scalpel, eye, view, half, tanV, ScalpelColor);
             PlaceMark(sSawMark, cutter, TowCutter.Saw, eye, view, half, tanV, SawColor);
             if (cutter) { sAimText!.text = ""; return; }
-            string text = TowGrapple.Holding ? $"HOLDING {TowGrapple.LoadTonnes:N0} T  |  LINE {(TowGrapple.Taut >= 0.999f ? "TAUT" : "SLACK")}" : range;
+            string text = TowGrapple.Holding ? $"HOLDING {TowGrapple.LoadTonnes:N0} T  |  {TowGrapple.State}" : range;
             if (Time.unscaledTime < TowGrapple.StatusUntil) text = TowGrapple.Status;
             sAimText!.text = text;
             sAimText.color = TowColor;

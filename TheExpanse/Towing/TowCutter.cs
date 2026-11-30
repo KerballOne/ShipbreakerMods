@@ -1,162 +1,268 @@
-using System.Collections.Generic;
+using System.Reflection;
 using BBI.Unity.Game;
-using Unity.Entities;
+using HarmonyLib;
 using UnityEngine;
 
 namespace TheExpanse
 {
-    // The tow truck's laser cutters, in CUTTER mode: the arms point at the aim point (TowArms), and each cutter's beam
-    // runs from its nozzle straight along its arm, up to [Towing] CutterRange, to the first thing it meets (not the truck).
-    //   Fire (left mouse / RT):       the right arm's scalpel. Held on one part for ScalpelSeconds, it cuts that part free:
-    //                                 all its joints break, the game's way (RemoveHierarchyJointsEvent, as a cut does),
-    //                                 whatever their cut level, so no demo charges are needed.
-    //   Fire Left (right mouse / LT): the left arm's saw. Held on one spot for SawSeconds, it cuts free every part of the
-    //                                 ship within SawRadius of it.
-    // Each beam's end is where its reticle is drawn (FlightHud).
+    // The tow truck's cutters are the suit's own cutter (CuttingToolController with its ScalpelController and its split saw,
+    // CuttingController, and their effects), run as in stock, both at once: the scalpel on the right arm, the saw on the
+    // left. In CUTTER mode at the truck's controls, each frame the suit cutter's own update runs twice, once per arm:
+    //   scalpel pass:  the cutter in scalpel mode with the scalpel's own state; aimed from the right arm's nozzle along
+    //                  the arm; its fire input (CutterFire) is Fire (RT / left mouse);
+    //   saw pass:      the cutter in saw mode with the saw's own state; aimed from the left arm's nozzle; its fire input
+    //                  is Fire Left (LT / right mouse), its Rotate Angle (CutterAltFire) Rotate Saw Cut (D-pad right / G).
+    // Aimed means the main camera is put at the nozzle, looking along the arm, for the length of the pass (the stock code
+    // aims from the camera), and put back after. The stock beams, sparks, melting, splits, heat and sounds follow; their
+    // beams start at the arms' nozzles (the effects' cut origins). Nothing else is changed; the towed ship cuts at level 1
+    // while you sit in the truck (TowCutLevels). The arms point at the aim cursor (TowArms).
     internal static class TowCutter
     {
         internal sealed class Beam
         {
             internal string Name = "";
-            internal bool Saw;
             internal Vector3 From, End;
             internal bool Hit, Firing;
-            internal StructurePart? Part;
-            internal float Held;                    // s on the same part / spot
-            internal Vector3 HeldAt;
-            internal LineRenderer? Line;
         }
 
         internal static readonly Beam Scalpel = new Beam { Name = "scalpel" };
-        internal static readonly Beam Saw = new Beam { Name = "saw", Saw = true };
-        static readonly RaycastHit[] sHits = new RaycastHit[64];
-        static Material? sScalpelMaterial, sSawMaterial;
+        internal static readonly Beam Saw = new Beam { Name = "saw" };
 
-        internal static bool Active => TowTruck.Present && Weapons.Allowed && Weapons.Mode == WeaponMode.Cutter;
+        static readonly FieldInfo? fCutting = AccessTools.Field(typeof(CuttingToolController), "m_CuttingController");
+        static readonly FieldInfo? fScalpel = AccessTools.Field(typeof(CuttingToolController), "m_ScalpelController");
+        static readonly FieldInfo? fMode = AccessTools.Field(typeof(CuttingToolController), "mCurrentMode");
+        static readonly FieldInfo? fState = AccessTools.Field(typeof(CuttingToolController), "mState");
+        static readonly MethodInfo? mCooldown = AccessTools.Method(typeof(CuttingToolController), "HandleCooldown");
+        static readonly FieldInfo? fScalpelOrigin = AccessTools.Field(typeof(ScalpelFXController), "m_CutOriginTransform");
+        static readonly FieldInfo? fScalpelOffset = AccessTools.Field(typeof(ScalpelFXController), "m_CutOriginOffset");
+        static readonly MethodInfo? mScalpelHitFX = AccessTools.Method(typeof(ScalpelFXController), "UpdateHitFX");
+        static readonly MethodInfo? mScalpelLine = AccessTools.Method(typeof(ScalpelFXController), "UpdateLine");
+        static readonly FieldInfo? fSawOrigin = AccessTools.Field(typeof(CuttingFXController), "m_CutOriginTransform");
+        static readonly FieldInfo? fSawOffset = AccessTools.Field(typeof(CuttingFXController), "m_CutOriginOffset");
+
+        static CuttingState sScalpelState = CuttingState.Ready, sSawState = CuttingState.Ready;
+        static ScalpelFXController? sScalpelFX;
+        static CuttingFXController? sSawFX;
+        static Transform? sScalpelFXOrigin, sSawFXOrigin;           // the suit's own, put back out of the truck
+        static Vector3 sScalpelFXOffset, sSawFXOffset;
+        static bool sOrigins;
+
+        // which pass is running: its inputs and "equipped"
+        enum Pass { None, Scalpel, Saw }
+        static Pass sPass;
+
+        internal static bool Active => TowTruck.Piloting && Weapons.Allowed && Weapons.Mode == WeaponMode.Cutter && TowArms.Ready && !WeaponWheel.Open;
 
         internal static void Reset()
         {
-            foreach (var b in new[] { Scalpel, Saw })
-            {
-                if (b.Line != null) Object.Destroy(b.Line.gameObject);
-                b.Line = null; b.Hit = b.Firing = false; b.Part = null; b.Held = 0f;
-            }
+            PutOriginsBack();
+            sScalpelState = sSawState = CuttingState.Ready;
+            sScalpelFX = null; sSawFX = null;
+            sPass = Pass.None;
         }
 
-        // Every frame (LateUpdate, after the arms have moved).
+        // ---- the beams' starts at the arms (while seated in the truck) ------------------------------------------------------
+
+        // Every frame (LateUpdate): the effects' origins on the arms while in the truck; the reticles' ends.
         internal static void Frame()
         {
-            bool on = Active && !WeaponWheel.Open;
-            Step(Scalpel, TowTools.Scalpel, on && FlightControls.Value(FlightAction.Fire) > 0.5f, on);
-            Step(Saw, TowTools.Saw, on && FlightControls.Value(FlightAction.FireLeft) > 0.5f, on);
+            if (TowTruck.Piloting && TowTools.Scalpel != null && TowTools.Saw != null) MoveOrigins();
+            else PutOriginsBack();
+            Beams();
         }
 
-        static void Step(Beam b, Transform? muzzle, bool firing, bool on)
+        static void MoveOrigins()
         {
-            b.Firing = false;
-            if (!on || muzzle == null) { b.Hit = false; Show(b, false); b.Held = 0f; return; }
-            b.From = muzzle.position;
-            var dir = muzzle.forward;
-            float range = Mathf.Max(5f, Plugin.TowingCutterRange.Value);
-            b.End = b.From + dir * range;
-            b.Hit = false; b.Part = null;
-            int n = Physics.RaycastNonAlloc(b.From, dir, sHits, range, ~0, QueryTriggerInteraction.Ignore);
-            float best = float.MaxValue;
-            for (int i = 0; i < n; i++)
-            {
-                var hit = sHits[i];
-                if (hit.collider == null || hit.distance >= best || TowTruck.IsTruck(hit.collider)) continue;
-                if (FlightSeat.PlayerCollider != null && hit.collider == FlightSeat.PlayerCollider) continue;
-                best = hit.distance;
-                b.End = hit.point; b.Hit = true;
-                b.Part = hit.collider.GetComponentInParent<StructurePart>();
-            }
-            b.Firing = firing;
-            Show(b, firing);
-            if (!firing || !b.Hit || b.Part == null) { b.Held = 0f; return; }
-            // held on the same part (scalpel) or near the same spot (saw)
-            bool same = b.Saw ? (b.End - b.HeldAt).sqrMagnitude < 1f : b.Held > 0f && b.HeldAt == b.Part.transform.position;
-            if (!same) { b.Held = 0f; b.HeldAt = b.Saw ? b.End : b.Part.transform.position; }
-            b.Held += Time.deltaTime;
-            float need = Mathf.Max(0.05f, b.Saw ? Plugin.TowingSawSeconds.Value : Plugin.TowingScalpelSeconds.Value);
-            if (b.Held < need) return;
-            b.Held = 0f;
-            if (b.Saw) SawCut(b.End);
-            else Cut(b.Part, "scalpel");
+            if (sOrigins) return;
+            sScalpelFX ??= Object.FindObjectOfType<ScalpelFXController>();
+            sSawFX ??= Object.FindObjectOfType<CuttingFXController>();
+            if (sScalpelFX == null || sSawFX == null) return;
+            sScalpelFXOrigin = fScalpelOrigin?.GetValue(sScalpelFX) as Transform;
+            sSawFXOrigin = fSawOrigin?.GetValue(sSawFX) as Transform;
+            sScalpelFXOffset = fScalpelOffset?.GetValue(sScalpelFX) is Vector3 a ? a : Vector3.zero;
+            sSawFXOffset = fSawOffset?.GetValue(sSawFX) is Vector3 b ? b : Vector3.zero;
+            fScalpelOrigin?.SetValue(sScalpelFX, TowTools.Scalpel);
+            fScalpelOffset?.SetValue(sScalpelFX, Vector3.zero);
+            fSawOrigin?.SetValue(sSawFX, TowTools.Saw);
+            fSawOffset?.SetValue(sSawFX, Vector3.zero);
+            sOrigins = true;
+            Plugin.Log.LogInfo("[Towing] cutters: the suit cutter's scalpel beam starts at the right arm, its saw beam at the left.");
         }
 
-        // Every part of the ship around the spot cut free.
-        static void SawCut(Vector3 at)
+        static void PutOriginsBack()
         {
-            float radius = Mathf.Max(0.5f, Plugin.TowingSawRadius.Value);
-            var parts = new HashSet<StructurePart>();
-            foreach (var c in Physics.OverlapSphere(at, radius, ~0, QueryTriggerInteraction.Ignore))
-            {
-                if (c == null || TowTruck.IsTruck(c)) continue;
-                var part = c.GetComponentInParent<StructurePart>();
-                if (part != null && FlightModel.IsShipPart(part)) parts.Add(part);
-            }
-            int cut = 0;
-            foreach (var p in parts) if (Cut(p, null)) cut++;
-            Plugin.Log.LogInfo($"[Towing] saw: {cut} part(s) cut free within {radius:0.0} m of {at}.");
+            if (!sOrigins) return;
+            if (sScalpelFX != null) { fScalpelOrigin?.SetValue(sScalpelFX, sScalpelFXOrigin); fScalpelOffset?.SetValue(sScalpelFX, sScalpelFXOffset); }
+            if (sSawFX != null) { fSawOrigin?.SetValue(sSawFX, sSawFXOrigin); fSawOffset?.SetValue(sSawFX, sSawFXOffset); }
+            sOrigins = false;
+            // leaving with a beam on: both states back to ready, as stock does on unequip
+            sScalpelState = sSawState = CuttingState.Ready;
         }
 
-        // A part cut free: every joint it has broken, as the game's own cut does (the ship's structure splits).
-        static bool Cut(StructurePart? part, string? how)
+        // the HUD's reticles: where each beam meets something (the scalpel's own target; the saw's line along its arm)
+        static void Beams()
         {
-            if (part == null) return false;
-            var world = World.DefaultGameObjectInjectionWorld;
-            if (world == null) return false;
-            var em = world.EntityManager;
-            if (part.Entity == Entity.Null || !em.Exists(part.Entity) || em.HasComponent<PendingDestruction>(part.Entity)) return false;
-            try
+            bool on = Active;
+            var scalpel = on ? Object.FindObjectOfType<ScalpelController>() : null;
+            Scalpel.Hit = false; Saw.Hit = false;
+            if (on && TowTools.Scalpel != null && scalpel != null)
             {
-                using (var commands = new EntityCommandBuffer(Unity.Collections.Allocator.TempJob))
-                {
-                    Main.EventSystem.Post(RemoveHierarchyJointsEvent.GetEvent(part, commands));
-                    commands.Playback(em);
-                }
-                if (how != null) Plugin.Log.LogInfo($"[Towing] {how}: '{part.name}' cut free.");
-                return true;
+                Scalpel.From = TowTools.Scalpel.position;
+                Scalpel.End = scalpel.Target.Part != null ? scalpel.Target.Position : Scalpel.From + TowTools.Scalpel.forward * scalpel.Data.Range;
+                Scalpel.Hit = scalpel.Target.Part != null;
             }
-            catch (System.Exception ex)
+            else Scalpel.From = Scalpel.End = Vector3.zero;
+            Scalpel.Firing = on && sScalpelState == CuttingState.Cutting;
+            if (on && TowTools.Saw != null)
             {
-                Plugin.Log.LogWarning($"[Towing] cutting '{part.name}' failed: {ex.Message}");
+                Saw.From = TowTools.Saw.position;
+                float range = 50f;
+                Saw.End = Saw.From + TowTools.Saw.forward * range;
+                if (Physics.Raycast(Saw.From, TowTools.Saw.forward, out var hit, range, ~0, QueryTriggerInteraction.Ignore) && !TowTruck.IsTruck(hit.collider))
+                { Saw.End = hit.point; Saw.Hit = true; }
+            }
+            else Saw.From = Saw.End = Vector3.zero;
+            Saw.Firing = on && sSawState == CuttingState.Cutting;
+        }
+
+        // ---- the two passes -------------------------------------------------------------------------------------------------
+
+        static bool Run(CuttingToolController tool, Pass pass, CuttingToolController.CutterMode mode, ref CuttingState state, Transform? muzzle, System.Action body)
+        {
+            var camera = LynxCameraController.MainCamera;
+            if (muzzle == null || camera == null || fMode == null || fState == null) return false;
+            var t = camera.transform;
+            var position = t.position; var rotation = t.rotation;
+            var savedMode = fMode.GetValue(tool); var savedState = fState.GetValue(tool);
+            fMode.SetValue(tool, mode);
+            fState.SetValue(tool, state);
+            t.SetPositionAndRotation(muzzle.position, Quaternion.LookRotation(muzzle.forward, TowTruck.Transform != null ? TowTruck.Transform.up : Vector3.up));
+            sPass = pass;
+            try { body(); }
+            finally
+            {
+                sPass = Pass.None;
+                state = (CuttingState)fState.GetValue(tool);
+                t.SetPositionAndRotation(position, rotation);
+                // the cutter left as the scalpel's, so the scalpel's own effect sees its state
+                fMode.SetValue(tool, CuttingToolController.CutterMode.Scalpel);
+                fState.SetValue(tool, sScalpelState);
+            }
+            return true;
+        }
+
+        [HarmonyPatch(typeof(CuttingToolController), "Update")]
+        static class BothArmsUpdate
+        {
+            static bool Prefix(CuttingToolController __instance)
+            {
+                if (!Active) return true;
+                if (GameSession.CurrentGameState != GameSession.GameState.Gameplay) return false;
+                var cutting = fCutting?.GetValue(__instance) as CuttingController;
+                var scalpel = fScalpel?.GetValue(__instance) as ScalpelController;
+                if (cutting == null || scalpel == null) return true;
+                try { mCooldown?.Invoke(__instance, null); } catch { }
+                cutting.UpdateCutterPassive();
+                Run(__instance, Pass.Scalpel, CuttingToolController.CutterMode.Scalpel, ref sScalpelState, TowTools.Scalpel, scalpel.UpdateScalpel);
+                Run(__instance, Pass.Saw, CuttingToolController.CutterMode.Cutter, ref sSawState, TowTools.Saw, cutting.UpdateCutter);
                 return false;
             }
         }
 
-        // ---- the beams ---------------------------------------------------------------------------------------------------
-
-        static void Show(Beam b, bool on)
+        [HarmonyPatch(typeof(CuttingToolController), "FixedUpdate")]
+        static class BothArmsFixedUpdate
         {
-            if (!on) { if (b.Line != null && b.Line.enabled) b.Line.enabled = false; return; }
-            if (b.Line == null) b.Line = MakeLine(b.Saw);
-            b.Line.enabled = true;
-            b.Line.SetPosition(0, b.From);
-            b.Line.SetPosition(1, b.End);
-            float flicker = 0.8f + 0.2f * Mathf.PerlinNoise(Time.time * 40f, b.Saw ? 3f : 7f);
-            float w = (b.Saw ? 0.5f : 0.18f) * flicker;
-            b.Line.startWidth = w * 0.6f;
-            b.Line.endWidth = w;
+            static bool Prefix(CuttingToolController __instance)
+            {
+                if (!Active) return true;
+                var cutting = fCutting?.GetValue(__instance) as CuttingController;
+                if (cutting == null) return true;
+                cutting.FixedUpdateCutterPassive();
+                // the saw's cut is made here (its effect's line is laid out from its own position as the cut is made)
+                var fx = sSawFX;
+                var fxPosition = fx != null ? fx.transform.position : Vector3.zero;
+                if (fx != null && TowTools.Saw != null) fx.transform.position = TowTools.Saw.position;
+                try { Run(__instance, Pass.Saw, CuttingToolController.CutterMode.Cutter, ref sSawState, TowTools.Saw, cutting.FixedUpdateCutter); }
+                finally { if (fx != null) fx.transform.position = fxPosition; }
+                return false;
+            }
         }
 
-        static LineRenderer MakeLine(bool saw)
+        // the scalpel's beam and hit effect, from its own state (the suit's cutter is not out while seated)
+        [HarmonyPatch(typeof(ScalpelFXController), "Update")]
+        static class ScalpelBeam
         {
-            if (sScalpelMaterial == null) sScalpelMaterial = Glow(new Color(0.55f, 0.8f, 1f));
-            if (sSawMaterial == null) sSawMaterial = Glow(new Color(1f, 0.55f, 0.2f));
-            var go = new GameObject(saw ? "TheExpanse_SawBeam" : "TheExpanse_ScalpelBeam");
-            var line = go.AddComponent<LineRenderer>();
-            line.positionCount = 2;
-            line.useWorldSpace = true;
-            line.sharedMaterial = saw ? sSawMaterial : sScalpelMaterial;
-            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            line.receiveShadows = false;
-            line.textureMode = LineTextureMode.Stretch;
-            return line;
+            static bool Prefix(ScalpelFXController __instance)
+            {
+                if (!Active) return true;
+                if (sScalpelState == CuttingState.Cutting)
+                {
+                    try { mScalpelHitFX?.Invoke(__instance, null); mScalpelLine?.Invoke(__instance, null); } catch { }
+                }
+                return false;
+            }
         }
 
-        // A beam's glow: a soft-edged strip across, bright in the middle, in the beam's color.
+        // "equipped" during a pass
+        [HarmonyPatch(typeof(ScalpelController), nameof(ScalpelController.IsCurrentEquipment), MethodType.Getter)]
+        static class ScalpelOut { static void Postfix(ref bool __result) { if (sPass == Pass.Scalpel) __result = true; } }
+
+        [HarmonyPatch(typeof(CuttingController), nameof(CuttingController.IsCurrentEquipment), MethodType.Getter)]
+        static class SawOut { static void Postfix(ref bool __result) { if (sPass == Pass.Saw) __result = true; } }
+
+        // the pass's inputs: CutterFire from its trigger, CutterAltFire (the saw's Rotate Angle) from Rotate Saw Cut
+        static readonly LynxControls.ActionSetAndId CutterFire = LynxControls.ActionSetAndId.FromEnum(GameplayActions.GameplayActionSet.CutterFire);
+        static readonly LynxControls.ActionSetAndId CutterAltFire = LynxControls.ActionSetAndId.FromEnum(GameplayActions.GameplayActionSet.CutterAltFire);
+
+        // a pass does not take the suit's cutter out (its hands and the equipment change stay as they are: the grapple may
+        // be out, holding)
+        [HarmonyPatch(typeof(CuttingToolController), nameof(CuttingToolController.EquipCutter))]
+        static class NotInHand { static bool Prefix() => sPass == Pass.None; }
+
+        static bool Override(LynxControls.ActionSetAndId id, out FlightAction action)
+        {
+            action = FlightAction.Fire;
+            if (sPass == Pass.None) return false;
+            if (id.Equals(CutterFire)) { action = sPass == Pass.Scalpel ? FlightAction.Fire : FlightAction.FireLeft; return true; }
+            if (sPass == Pass.Saw && id.Equals(CutterAltFire)) { action = FlightAction.SawTurn; return true; }
+            return false;
+        }
+
+        [HarmonyPatch(typeof(LynxControlExtensions), nameof(LynxControlExtensions.GetInputWasPressed))]
+        static class Pressed
+        {
+            static bool Prefix(LynxControls.ActionSetAndId actionSetAndId, ref bool __result)
+            {
+                if (!Override(actionSetAndId, out var a)) return true;
+                __result = FlightControls.WasPressed(a);
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(LynxControlExtensions), nameof(LynxControlExtensions.GetInputIsPressed))]
+        static class Held
+        {
+            static bool Prefix(LynxControls.ActionSetAndId actionSetAndId, ref bool __result)
+            {
+                if (!Override(actionSetAndId, out var a)) return true;
+                __result = FlightControls.Held(a);
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(LynxControlExtensions), nameof(LynxControlExtensions.GetInputWasReleased))]
+        static class Released
+        {
+            static bool Prefix(LynxControls.ActionSetAndId actionSetAndId, ref bool __result)
+            {
+                if (!Override(actionSetAndId, out var a)) return true;
+                var action = FlightControls.Get(a);
+                __result = action.WasHeld && !action.Held;
+                return false;
+            }
+        }
+
+        // A soft glow strip in a color (the truck's lamps use it).
         internal static Material Glow(Color color)
         {
             const int W = 4, H = 32;
