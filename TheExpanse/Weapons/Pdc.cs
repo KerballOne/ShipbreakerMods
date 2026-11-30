@@ -281,7 +281,12 @@ namespace TheExpanse
                 t.State = TurretState.Rest;
                 float trussTo = 0f, bodyTo = 0f;
                 var bodyWorld = t.Body.position;
-                bool sees = aiming && Sees(t, bodyWorld) && Solve(t, t.Frame.InverseTransformPoint(AimPoint), out trussTo, out bodyTo);
+                bool sees = aiming && Sees(t, bodyWorld);
+                if (sees && !Solve(t, t.Frame.InverseTransformPoint(AimPoint), out trussTo, out bodyTo))
+                {
+                    sees = false;
+                    NoteBlocked(t, "out of its turning range");
+                }
                 if (!sees)
                 {
                     trussTo = bodyTo = 0f;
@@ -367,7 +372,10 @@ namespace TheExpanse
             t.MuzzleWorld = t.Barrel.position + t.PointingWorld * t.BarrelHalf;
         }
 
-        // Nothing between the turret's body and the aim point but the turret's own pieces (and the thing aimed at).
+        // Only the own ship blocks a turret's line of fire (past its own pieces): anything else in the way is the target's
+        // side (the hull an enemy turret sits on, a station, debris), and rounds that hit it hit something worth hitting.
+        // (Before, any other collider blocked: with the aim assist on an enemy turret, the ship it sits on blocked every
+        // turret, and they all went back to rest.) The hits come unordered, so every one is looked at.
         static bool Sees(Turret t, Vector3 from)
         {
             var to = AimPoint - from;
@@ -379,15 +387,26 @@ namespace TheExpanse
                 var c = sHits[i].collider;
                 if (c == null) continue;
                 if (FlightSeat.PlayerCollider != null && c == FlightSeat.PlayerCollider) continue;
-                // the target itself (an enemy turret the aim assist picked: the aim point is its middle, inside it)
-                if (c == AimCollider || EnemyTurrets.IsEnemy(c)) return true;
+                if (c == AimCollider || EnemyTurrets.IsEnemy(c)) continue;
                 if (c.name.StartsWith(t.Prefix, System.StringComparison.OrdinalIgnoreCase)) continue;
                 if (t.Placed && c.transform.IsChildOf(t.Frame)) continue;          // a placed turret's own base, drum, barrels
                 var part = c.GetComponentInParent<StructurePart>();
-                if (part != null && part.name.StartsWith(t.Prefix, System.StringComparison.OrdinalIgnoreCase)) continue;
+                if (part == null || !FlightModel.IsShipPart(part)) continue;       // not the own ship
+                if (part.name.StartsWith(t.Prefix, System.StringComparison.OrdinalIgnoreCase)) continue;
+                NoteBlocked(t, $"own part '{part.name}' in the way");
                 return false;
             }
             return true;
+        }
+
+        // Diagnostic ([Space] DebugPrint): why a turret can't fire at the aim point, logged when it changes (at most once a second per turret).
+        static readonly Dictionary<Turret, (string part, float at)> sBlocked = new Dictionary<Turret, (string, float)>();
+        static void NoteBlocked(Turret t, string part)
+        {
+            if (!Plugin.SpaceDebugPrint.Value) return;
+            if (sBlocked.TryGetValue(t, out var last) && (last.part == part || Time.time - last.at < 1f)) return;
+            sBlocked[t] = (part, Time.time);
+            Plugin.Log.LogInfo($"[Weapons] PDC '{t.Name}' can't see the aim point ({(AimName.Length > 0 ? AimName : "a point in space")}): {part}.");
         }
 
         static void FindAimPoint()

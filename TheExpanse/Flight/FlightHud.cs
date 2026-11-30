@@ -65,7 +65,14 @@ namespace TheExpanse
             {
                 if (EnemyTurrets.SafeNow) { line = "ENEMY TURRETS: SAFE ZONE"; color = SafeColor; }
                 else if (EnemyTurrets.Tracked > 0 || EnemyTurrets.Firing > 0)
-                    line = $"ENEMY TURRETS: {EnemyTurrets.Tracked} TRACKED  |  {EnemyTurrets.Firing} FIRING";
+                {
+                    // White line; a non-zero count and its word in yellow (tracked) or red (firing).
+                    string tracked = $"{EnemyTurrets.Tracked} TRACKED", firing = $"{EnemyTurrets.Firing} FIRING";
+                    if (EnemyTurrets.Tracked > 0) tracked = $"<color=#FFD633>{tracked}</color>";
+                    if (EnemyTurrets.Firing > 0) firing = $"<color=#FF3830>{firing}</color>";
+                    line = $"ENEMY TURRETS: {tracked}  |  {firing}";
+                    color = ThreatBase;
+                }
             }
             sThreatText.gameObject.SetActive(line.Length > 0);
             if (line.Length == 0) return;
@@ -73,6 +80,7 @@ namespace TheExpanse
             sThreatText.color = color;
         }
         static readonly Color EnemyColor = new Color(1f, 0.22f, 0.18f, 0.95f);
+        static readonly Color ThreatBase = new Color(0.92f, 0.92f, 0.92f, 0.95f);
         const int MaxEnemyMarkers = 24;
 
         static void ShowEnemyMarkers()
