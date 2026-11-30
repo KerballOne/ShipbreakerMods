@@ -63,6 +63,7 @@
   <div class="bar">
     <span id="tabs"></span>
     <input type="search" id="q" placeholder="Search event or file name">
+    <label class="meta" title="Show each recording once in this view"><input type="checkbox" id="dedupe" checked> Hide repeats</label>
     <span class="spacer"></span>
     <label class="meta">Volume <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7"></label>
     <button id="stop">Stop</button>
@@ -131,7 +132,22 @@ audio.addEventListener('ended', () => { if (playingButton) playingButton.classLi
 $('stop').onclick = () => { audio.pause(); if (playingButton) playingButton.classList.remove('playing'); };
 $('vol').oninput = () => { audio.volume = +$('vol').value; };
 
-function card(e, note, group) {
+// The recordings a card shows. With "Hide repeats" on, each recording (by file name) appears once in the view: the
+// first time it comes up. Later copies are left out, and so are copies inside one event (the same recording used for
+// in air and in vacuum, say). Returns the files to show and how many were left out.
+function visibleFiles(e, seen) {
+  if (!$('dedupe').checked) return [e.f, 0];
+  const out = [], mine = new Set();
+  for (const f of e.f) {
+    if (mine.has(f[1]) || seen.has(f[1])) continue;
+    mine.add(f[1]); out.push(f);
+  }
+  mine.forEach(n => seen.add(n));
+  return [out, e.f.length - out.length];
+}
+
+function card(e, note, group, shownFiles, hidden) {
+  const ef = shownFiles || e.f;
   const c = document.createElement('div');
   c.className = 'card' + (isPicked(e.n) ? ' picked' : '');
   const top = document.createElement('div'); top.className = 'top';
@@ -139,7 +155,8 @@ function card(e, note, group) {
   name.onclick = () => { navigator.clipboard.writeText(e.n); $('now').textContent = 'Copied ' + e.n; };
   const meta = document.createElement('span'); meta.className = 'meta';
   meta.textContent = (e.loop ? 'loop (plays until stopped)' : 'one-shot' + (e.max ? ', up to ' + e.max.toFixed(1) + ' s' : '')) +
-                     ' · ' + e.f.length + (e.f.length === 1 ? ' file' : ' files');
+                     ' · ' + ef.length + (ef.length === 1 ? ' file' : ' files') +
+                     (hidden ? ' (' + hidden + ' repeat' + (hidden === 1 ? '' : 's') + ' hidden)' : '');
   top.append(name, meta); c.append(top);
   if (note) { const n = document.createElement('div'); n.className = 'note'; n.textContent = note; c.append(n); }
 
@@ -182,10 +199,10 @@ function card(e, note, group) {
     }
     files.append(wrap);
   };
-  e.f.slice(0, LIMIT).forEach(add);
-  if (e.f.length > LIMIT) {
-    const more = document.createElement('button'); more.className = 'more'; more.textContent = 'Show ' + (e.f.length - LIMIT) + ' more';
-    more.onclick = () => { more.remove(); e.f.slice(LIMIT).forEach(add); };
+  ef.slice(0, LIMIT).forEach(add);
+  if (ef.length > LIMIT) {
+    const more = document.createElement('button'); more.className = 'more'; more.textContent = 'Show ' + (ef.length - LIMIT) + ' more';
+    more.onclick = () => { more.remove(); ef.slice(LIMIT).forEach(add); };
     files.append(more);
   }
   c.append(files);
@@ -225,7 +242,15 @@ function render() {
     shown = Object.keys(picks).filter(isPicked).map(n => [byName[n], '', null]).filter(x => x[0] && match(x[0]));
   }
   if (!shown.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = tab === 'My picks' ? 'Nothing picked yet. Tag a sound with one of the grey chips under its name.' : 'No sound matches.'; list.append(d); }
-  for (const [e, note, group] of shown) list.append(card(e, note, group));
+  const seen = new Set();
+  let skipped = 0;
+  for (const [e, note, group] of shown) {
+    const [files, hidden] = visibleFiles(e, seen);
+    // an event whose every recording was already shown above is left out, unless it is one of your picks
+    if (!files.length && !isPicked(e.n) && tab !== 'My picks') { skipped++; continue; }
+    list.append(card(e, note, group, files, hidden));
+  }
+  if (skipped) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = skipped + ' more event' + (skipped === 1 ? '' : 's') + ' only repeat recordings shown above (untick Hide repeats to see them).'; list.append(d); }
 }
 
 for (const t of TABS) {
@@ -235,6 +260,8 @@ for (const t of TABS) {
   $('tabs').append(b, ' ');
 }
 $('q').oninput = render;
+$('dedupe').checked = localStorage.getItem('sfx.dedupe') !== 'off';
+$('dedupe').onchange = () => { localStorage.setItem('sfx.dedupe', $('dedupe').checked ? 'on' : 'off'); render(); };
 $('clear').onclick = () => {
   if (!confirm('Clear every pick and note on every tab?')) return;
   picks = {}; save(); render();
