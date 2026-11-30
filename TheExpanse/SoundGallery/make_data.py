@@ -8,6 +8,7 @@ SEP = chr(92)
 
 # not weapon material: speech, music, flight recorder scenes, state switches
 SKIP = ('vo_', 'mus_', 'state_', 'sfx_flightRec', 'fmv', 'speFX_', 'nis_', 'In_HAB')
+KEEP = ('vo_player_grunt', 'vo_player_exertion', 'vo_player_death')
 
 # event -> why it might fit. Order = order shown.
 CURATED = {
@@ -146,11 +147,32 @@ CURATED = {
         'sfx_env_hazard_radiation_disperse': 'Radiation dispersing, 2.5 s: the all-clear.',
         'sfx_fuel_vent_success': 'Long vent and settle, 14.7 s: lines purged.',
     },
+    # loops whose loudness the mod sets from the throttle
+    'Engine': {
+        'sfx_env_ECU': 'Low synth hum, 135 s (sfx_env_low_hum_synth): the drive at any throttle.',
+        'sfx_env_powerGenerator': 'Generator hum (loop): a machine-room drone.',
+        'sfx_polaris_undocking': 'Big ship thrusters (loop): a heavy burn.',
+        'sfx_thruster_extraction_start': 'Thruster firing up (loop).',
+        'sfx_env_thrusterSmall': 'Small thruster running (loop).',
+        'sfx_furnace_god_start': 'Huge low roar (loop): full burn.',
+        'sfx_env_hoist': 'Motor whine (loop).',
+    },
+    # loops whose loudness the mod sets from how many RCS jets fire
+    'RCS': {
+        'sfx_player_suit_sprayed': 'Gas spraying on the suit, 4.2 s loop (sfx_suitSprayed_comboLoop_01): jets puffing.',
+        'sfx_player_suit_sprayed_2D': 'The same spray, not placed in space.',
+        'sfx_door_decomp_suit_spray': 'Air blasting past, 16 layers.',
+        'sfx_mech_thruster_start': 'The suit\'s own thrusters (loop), 245 layers.',
+        'sfx_mech_thruster_roll_left_start': 'Suit roll thrusters (loop).',
+        'sfx_fuel_vent_gas': 'Gas venting, 11.7 s.',
+        'sfx_nacelle_pipe_venting': 'Long gas vent, 9.4 s.',
+    },
 }
 
 out = []
 for name, e in sorted(events.items()):
-    if name.startswith(SKIP) or 'voice' in name.lower():
+    # speech is left out, but not the player's own grunts and gasps (hits, burns, shocks): those are sound effects
+    if (name.startswith(SKIP) or 'voice' in name.lower()) and not name.startswith(KEEP):
         continue
     # the sound object that plays this one file by itself under this event (for the mod's [Sounds] settings)
     node = {}

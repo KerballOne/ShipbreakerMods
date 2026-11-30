@@ -92,16 +92,22 @@ namespace TheExpanse
 
         static float sSize = 1f;
 
+        // How hard the jets are firing all together, 0..1: 1 only with every jet at full (for the RCS sound).
+        internal static float FiringShare { get; private set; }
+
         // ---- firing (every frame, LateUpdate) --------------------------------------------------------------------------
         internal static void Frame()
         {
-            if (sNozzles.Count == 0) return;
+            if (sNozzles.Count == 0) { FiringShare = 0f; return; }
             bool flying = FlightModel.UnderWay && !FlightModel.Parked;
             var linear = flying ? FlightModel.RcsCommand : Vector3.zero;
             var turn = flying ? FlightModel.SpinCommand : Vector3.zero;
             var middle = FlightModel.ShipPosition;
             float reach = Mathf.Max(1f, FlightModel.HalfLength);
             float dt = Time.deltaTime;
+            float firing = 0f;
+            foreach (var n in sNozzles) firing += n.Mouth != null ? n.Level : 0f;
+            FiringShare = Mathf.Clamp01(firing / sNozzles.Count);
             foreach (var n in sNozzles)
             {
                 if (n.Mouth == null) continue;

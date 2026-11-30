@@ -55,11 +55,14 @@
   textarea.memo { width: 100%; margin-top: 8px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; resize: vertical; min-height: 30px; }
   #picks { white-space: pre-wrap; font: 13px ui-monospace, Consolas, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
   .empty { color: var(--dim); padding: 30px 0; }
+  #importBox { display: none; margin-top: 8px; }
+  #importBox.open { display: block; }
+  #importText { width: 100%; min-height: 140px; font: 12.5px ui-monospace, Consolas, monospace; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Shipbreaker sound gallery: weapons</h1>
+  <h1>Shipbreaker sound gallery: weapons and flight</h1>
   <div class="bar">
     <span id="tabs"></span>
     <input type="search" id="q" placeholder="Search event or file name">
@@ -68,7 +71,12 @@
     <label class="meta">Volume <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7"></label>
     <button id="stop">Stop</button>
     <button id="copy">Copy my picks</button>
+    <button id="import">Import picks</button>
     <button id="clear">Clear my picks</button>
+  </div>
+  <div id="importBox">
+    <textarea id="importText" placeholder="Paste here: text from Copy my picks, or the sound lines of the mod's cfg (for example PdcBurst = sfx_...:939270839:0.5)"></textarea>
+    <button id="importGo">Add to my picks</button> <button id="importCancel">Cancel</button>
   </div>
   <div id="now"></div>
 </header>
@@ -83,13 +91,17 @@ const SLOTS = {
   'Torpedo': ['door open', 'door close', 'load', 'eject', 'drive', 'blast'],
   'Rail gun': ['charge', 'full charge', 'fire', 'reload', 'ready', 'no slugs'],
   'Reactor': ['pulse', 'escalate', 'overload / meltdown', 'shutdown'],
+  'Engine': ['throttle'],
+  'RCS': ['jets'],
 };
-const TABS = ['PDC', 'Torpedo', 'Rail gun', 'Reactor', 'All sounds', 'My picks'];
+const TABS = ['PDC', 'Torpedo', 'Rail gun', 'Reactor', 'Engine', 'RCS', 'All sounds', 'My picks'];
 const HINTS = {
   'PDC': 'Suggestions for the point defense cannons. The mod fires 20 rounds a second per turret, so a one-shot needs to be short and have several variations, or use a loop for the whole burst.',
   'Torpedo': 'Suggestions for the tube doors, the torpedo coming off the tray, the cold-gas eject, the drive lighting and the blast.',
   'Rail gun': 'Suggestions for the 1 s charge, holding at full charge, the shot, and the 5 s reload.',
   'Reactor': 'Suggestions for reactor control, in the order of the chips: the plasma\'s pulse and hum, stepping up a level, the overload or meltdown, and a shutdown.',
+  'Engine': 'Suggestions for the drive (EngineThrottle): a loop that runs while the throttle is open, its loudness following the throttle, full at full throttle.',
+  'RCS': 'Suggestions for the RCS jets (Rcs): a loop that runs while they fire, its loudness following how many fire and how hard, full only with every jet at full.',
   'All sounds': 'Every sound event in the game except speech, music and story scenes. Use the search box.',
   'My picks': '',
 };
@@ -266,6 +278,75 @@ $('clear').onclick = () => {
   if (!confirm('Clear every pick and note on every tab?')) return;
   picks = {}; save(); render();
 };
+// ---- import -------------------------------------------------------------------------------------------------
+// Two forms are read: the text Copy my picks makes (a use on its own line, then "  event   (note)" and
+// "      file: name" lines), and cfg lines "Setting = name:number[:seconds], ..." (a sound object number is looked up
+// in every event; a bare name is an event). cfg settings are tagged with the use they stand for.
+const CFG_SLOTS = {
+  PdcShot: 'PDC: fire', PdcBurst: 'PDC: fire', PdcMotor: 'PDC: motor loop', PdcEmpty: 'PDC: empty', ShipHit: 'PDC: hit',
+  TorpedoEject: 'Torpedo: eject', ShipPartDestroyed: 'Torpedo: blast',
+  RailGunCharge: 'Rail gun: charge', RailGunFire: 'Rail gun: fire', RailGunReload: 'Rail gun: reload', RailGunLoad: 'Rail gun: reload',
+  RailGunReady: 'Rail gun: ready', RailGunNoSlugs: 'Rail gun: no slugs',
+  PulseSound: 'Reactor: pulse', ShutdownSound: 'Reactor: shutdown',
+  EngineThrottle: 'Engine: throttle', Rcs: 'RCS: jets',
+};
+const byNode = {};
+for (const e of EVENTS) for (const f of e.f) if (f[3] && !byNode[f[3]]) byNode[f[3]] = [e, f];
+const allSlots = new Set(Object.keys(SLOTS).flatMap(g => SLOTS[g].map(s => g + ': ' + s)));
+
+function addMemo(p, text) { if (text && !p.memo.split('; ').includes(text)) p.memo = p.memo ? p.memo + '; ' + text : text; }
+
+function importText(text) {
+  let added = 0; const missing = [];
+  let slot = null, ev = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/\s+$/, '');
+    if (!line.trim() || line.trim().startsWith('#') || line.trim().startsWith('[')) continue;
+    const cfg = line.match(/^\s*([A-Za-z]+)\s*=\s*(.*)$/);
+    if (cfg) {
+      const key = cfg[1];
+      if (['TorpedoQuietEvents', 'Parameters', 'SoundParameters', 'Events'].includes(key)) continue;     // not sounds the mod plays
+      for (const tok of cfg[2].split(',').map(t => t.trim()).filter(Boolean)) {
+        const parts = tok.split(':');
+        let e = null, f = null;
+        if (parts.length > 1 && byNode[parts[1]]) [e, f] = byNode[parts[1]];
+        else if (byName[parts[0]]) e = byName[parts[0]];
+        if (!e) { if (/^[a-zA-Z_]+[a-zA-Z0-9_]*(:\d+)?/.test(tok) && !/=/.test(tok) && !/^(true|false|[\d.]+)$/.test(tok)) missing.push(tok); continue; }
+        const p = pick(e.n);
+        if (f && !p.files.includes(f[0])) p.files.push(f[0]);
+        if (CFG_SLOTS[key] && !p.slots.includes(CFG_SLOTS[key])) p.slots.push(CFG_SLOTS[key]);
+        addMemo(p, key);
+        added++;
+      }
+      continue;
+    }
+    const file = line.match(/^\s{3,}file:\s*(.+)$/);
+    if (file && ev) {
+      const f = ev.f.find(x => x[1] === file[1].trim());
+      if (f) { const p = pick(ev.n); if (!p.files.includes(f[0])) p.files.push(f[0]); }
+      continue;
+    }
+    const item = line.match(/^\s{1,2}(\S+)(?:\s{3}\((.*)\))?$/);
+    if (item) {
+      ev = byName[item[1]] || null;
+      if (!ev) { missing.push(item[1]); continue; }
+      const p = pick(ev.n);
+      if (slot && !p.slots.includes(slot)) p.slots.push(slot);
+      addMemo(p, item[2] || '');
+      added++;
+      continue;
+    }
+    slot = allSlots.has(line.trim()) ? line.trim() : null;      // a use heading, or "No use chosen"
+    ev = null;
+  }
+  for (const n of Object.keys(picks)) if (!isPicked(n)) delete picks[n];
+  save(); render();
+  $('now').textContent = added + ' sound' + (added === 1 ? '' : 's') + ' added to your picks' + (missing.length ? '; not found: ' + missing.join(', ') : '') + '.';
+}
+$('import').onclick = () => { $('importBox').classList.toggle('open'); $('importText').focus(); };
+$('importCancel').onclick = () => { $('importBox').classList.remove('open'); };
+$('importGo').onclick = () => { importText($('importText').value); $('importText').value = ''; $('importBox').classList.remove('open'); };
+
 $('copy').onclick = () => {
   const text = picksText();
   navigator.clipboard.writeText(text || '(nothing picked)');

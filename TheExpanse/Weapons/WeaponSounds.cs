@@ -26,18 +26,36 @@ namespace TheExpanse
         static ConfigEntry<float>? sVolume;
         static ConfigEntry<string>? sPdcShot, sPdcBurst, sPdcMotor, sPdcEmpty, sTorpedoEject,
                                     sRailCharge, sRailFire, sRailReload, sRailLoad, sRailReady, sRailNoSlugs, sParameters,
-                                    sShipHit, sShipPartLost;
+                                    sShipHit, sShipPartLost, sPlayerHit, sPlayerGrunt, sEngine, sRcs;
+        static ConfigEntry<bool>? sRumble;
+        static ConfigEntry<float>? sThrottleRumble, sPdcRumble, sHitRumble, sHitRumbleSeconds;
+        static float sHitRumbleUntil;
         static ConfigEntry<float>? sShipHitRate;
-        static float sLastHitSound = -10f;
+        static float sLastHitSound = -10f, sLastGrunt = -10f;
+        const float GruntGap = 0.7f;
 
         // Your ship hit by an enemy's round (from EnemyTurrets): one of ShipHit, at random, no more often than ShipHitsPerSecond.
-        internal static void ShipHit()
+        internal static void ShipHit() => Hit(seatedOnly: true, player: false);
+
+        // You hit by an enemy's round in your suit (from EnemyTurrets): one of PlayerHit (body impacts, not metal), at random.
+        internal static void PlayerHit() => Hit(seatedOnly: false, player: true);
+
+        static void Hit(bool seatedOnly, bool player)
         {
             Bind();
-            if (!sEnabled!.Value || !FlightSeat.Seated) return;
+            if (seatedOnly && !FlightSeat.Seated) return;
             float now = Time.unscaledTime;
+            sHitRumbleUntil = now + Mathf.Max(0.05f, sHitRumbleSeconds!.Value);
+            if (!sEnabled!.Value) return;
+            // you in your suit also grunt (PlayerGrunt), no more than once every GruntGap seconds
+            if (player && now - sLastGrunt >= GruntGap)
+            {
+                sLastGrunt = now;
+                PlaceEmitter();
+                Play(sPlayerGrunt);
+            }
             if (now - sLastHitSound < 1f / Mathf.Max(1f, sShipHitRate!.Value)) return;
-            var list = Parse(sShipHit!.Value);
+            var list = Parse((player ? sPlayerHit! : sShipHit!).Value);
             if (list.Count == 0) return;
             sLastHitSound = now;
             PlaceEmitter();
@@ -94,10 +112,30 @@ namespace TheExpanse
                 "sfx_phys_cutPiece_metal_light_impact_03:331879607:1.1, sfx_phys_cutPiece_metal_light_impact_04:521421302:1.2, " +
                 "sfx_phys_cutPiece_metal_light_impact_05:908286267:1.1",
                 "Your ship hit by an enemy turret's round: ONE of these, picked at random for each hit (at most ShipHitsPerSecond)." + how);
+            sPlayerGrunt = config.Bind("Sounds", "PlayerGrunt", "vo_player_grunt_impact_minor",
+                "You hit by an enemy turret's round in your suit: your grunt, played with the PlayerHit sound (at most once every 0.7 s)." + how);
+            sPlayerHit = config.Bind("Sounds", "PlayerHit",
+                "sfx_phys_obj_generic_large_impact_01:527438174:1.0, sfx_phys_obj_generic_large_impact_04:273587035:1.0, sfx_phys_obj_generic_large_impact_05:527969686:1.0",
+                "You hit by an enemy turret's round in your suit: ONE of these, picked at random for each hit (at most ShipHitsPerSecond)." + how);
             sShipHitRate = config.Bind("Sounds", "ShipHitsPerSecond", 8f,
                 new ConfigDescription("With ShipHit: at most this many hit sounds a second, however many rounds land.", new AcceptableValueRange<float>(1f, 30f)));
             sShipPartLost = config.Bind("Sounds", "ShipPartDestroyed", "sfx_explo_bass_v2_01:468858259:1.8",
                 "A part of your ship's main structure destroyed while you are seated." + how);
+            sEngine = config.Bind("Sounds", "EngineThrottle", "sfx_env_low_hum_synth:494033570:134.9",
+                "Drive: runs while the throttle is open, louder with more throttle (full volume at full throttle)." + how);
+            sRcs = config.Bind("Sounds", "Rcs", "sfx_suitSprayed_comboLoop_01:313647823:4.1",
+                "RCS jets: runs while they fire, louder the more of them fire (full volume only with every jet at full)." + how);
+            sRumble = config.Bind("Sounds", "Rumble", true,
+                "A controller rumble while seated: with the throttle open (stronger with more throttle) and while the PDCs fire. " +
+                "Follows the game's own vibration setting.");
+            sThrottleRumble = config.Bind("Sounds", "ThrottleRumble", 0.3f,
+                new ConfigDescription("With Rumble: how strong at full throttle.", new AcceptableValueRange<float>(0f, 1f)));
+            sPdcRumble = config.Bind("Sounds", "PdcRumble", 0.5f,
+                new ConfigDescription("With Rumble: how strong while the PDCs fire.", new AcceptableValueRange<float>(0f, 1f)));
+            sHitRumble = config.Bind("Sounds", "HitRumble", 1f,
+                new ConfigDescription("With Rumble: how strong when enemy fire hits your ship (seated) or you (in the suit).", new AcceptableValueRange<float>(0f, 1f)));
+            sHitRumbleSeconds = config.Bind("Sounds", "HitRumbleSeconds", 0.25f,
+                new ConfigDescription("With Rumble: how long each hit's rumble lasts; hits in a burst run together.", new AcceptableValueRange<float>(0.05f, 2f)));
             BindQuiet(config);
         }
 
@@ -390,6 +428,97 @@ namespace TheExpanse
 
         static readonly Running sBurst = new Running(), sMotor = new Running(), sCharge = new Running();
 
+        // A loop whose loudness follows a level (the throttle, the RCS jets): a sound source of its own (the volume is set
+        // per source), at the ear like the weapons' one, its recording started again every that many seconds.
+        sealed class LevelLoop
+        {
+            readonly string mName;
+            GameObject? mEmitter;
+            Voice? mVoice;
+            float mNext;
+            string mParams = "\0";
+            internal LevelLoop(string name) { mName = name; }
+
+            internal void Set(float level, ConfigEntry<string>? setting, Vector3 at)
+            {
+                var list = setting != null ? Parse(setting.Value) : null;
+                if (level <= 0.001f || list == null || list.Count == 0) { Off(200); return; }
+                if (mEmitter == null)
+                {
+                    mEmitter = new GameObject(mName);
+                    try { AkSoundEngine.RegisterGameObj(mEmitter, mName); } catch { }
+                    try { AkSoundEngine.SetRTPCValue("Pressurisation_Level", 100f, mEmitter); AkSoundEngine.SetSwitch("In_Pressurised_Area", "true", mEmitter); } catch { }
+                    mParams = "\0";
+                }
+                if (mParams != sParameters!.Value) { mParams = sParameters.Value; SetParameters(mEmitter, mParams); }
+                try
+                {
+                    AkSoundEngine.SetObjectPosition(mEmitter, at, Vector3.forward, Vector3.up);
+                    if (sListener != null) AkSoundEngine.SetGameObjectOutputBusVolume(mEmitter, sListener, Mathf.Clamp01(level) * Mathf.Clamp01(sVolume!.Value));
+                }
+                catch { }
+                float now = Time.unscaledTime;
+                if (mVoice != null && mVoice.Id != 0 && now < mNext) return;
+                var s = list[0];
+                if (mVoice != null) mVoice.Until = now + 0.5f;           // the last one's tail rings out under the next
+                mVoice = Start(mEmitter, s, 0f);
+                mNext = s.Seconds > 0f ? now + s.Seconds : float.MaxValue;
+            }
+
+            internal void Off(int fadeMs)
+            {
+                if (mVoice != null) { Stop(mVoice, fadeMs); sVoices.Remove(mVoice); mVoice = null; }
+            }
+
+            internal void Forget()
+            {
+                Off(0);
+                if (mEmitter != null)
+                {
+                    try { AkSoundEngine.StopAll(mEmitter); AkSoundEngine.UnregisterGameObj(mEmitter); } catch { }
+                    Object.Destroy(mEmitter);
+                }
+                mEmitter = null;
+            }
+        }
+
+        static readonly LevelLoop sEngineLoop = new LevelLoop("TheExpanse_EngineSound"), sRcsLoop = new LevelLoop("TheExpanse_RcsSound");
+
+        // ---- controller rumble while seated: the throttle and the PDCs ------------------------------------------------
+        static bool sRumbling;
+
+        static void RumbleFrame(bool on, bool pdcShooting)
+        {
+            float low = 0f, high = 0f;
+            if (sRumble!.Value)
+            {
+                if (on)
+                {
+                    // the engine as a low steady shake, the guns as a sharper one on top
+                    float engine = FlightModel.Throttle * sThrottleRumble!.Value;
+                    low = Mathf.Max(engine, pdcShooting ? sPdcRumble!.Value * 0.6f : 0f);
+                    high = pdcShooting ? sPdcRumble!.Value : engine * 0.3f;
+                }
+                // a hit by enemy fire, seated or in the suit: everything at once, for a moment
+                if (Time.unscaledTime < sHitRumbleUntil) { low = Mathf.Max(low, sHitRumble!.Value); high = Mathf.Max(high, sHitRumble.Value); }
+            }
+            try
+            {
+                var device = InControl.InputManager.ActiveDevice;
+                if (device == null || device == InControl.InputDevice.Null) return;
+                if (low <= 0.01f && high <= 0.01f)
+                {
+                    if (sRumbling) { device.StopVibration(); sRumbling = false; }
+                    return;
+                }
+                var controls = BBI.Unity.Game.LynxControls.Instance;
+                if (controls == null) return;
+                device.Vibrate(controls.GetVibrationIntensity(low), controls.GetVibrationIntensity(high));
+                sRumbling = true;
+            }
+            catch { }
+        }
+
         // ---- the sound source ------------------------------------------------------------------------------------
         static GameObject? sEmitter, sListener;
         static Transform? sEar;
@@ -497,6 +626,8 @@ namespace TheExpanse
             foreach (var v in sVoices) Stop(v, 0);
             sVoices.Clear();
             sBurst.Forget(); sMotor.Forget(); sCharge.Forget();
+            sEngineLoop.Forget(); sRcsLoop.Forget();
+            RumbleFrame(false, false);
             if (sEmitter != null)
             {
                 try { AkSoundEngine.StopAll(sEmitter); AkSoundEngine.UnregisterGameObj(sEmitter); } catch { }
@@ -524,6 +655,8 @@ namespace TheExpanse
             if (!on)
             {
                 if (sEmitter != null) { sBurst.Set(false, null, 100); sMotor.Set(false, null, 100); sCharge.Set(false, null, 100); }
+                sEngineLoop.Off(300); sRcsLoop.Off(200);
+                RumbleFrame(false, false);
                 sWasPdcHeld = sWasRailHeld = false;
                 sLastFired = RailGun.FiredAt;
                 CutOff();
@@ -538,6 +671,10 @@ namespace TheExpanse
             bool held = PdcFire.Firing;
             bool shooting = held && now - sLastShotAt < 0.15f;
             sBurst.Set(shooting, sPdcBurst, 120);
+            var ear = sEmitter!.transform.position;
+            sEngineLoop.Set(FlightSeat.Seated ? FlightModel.Throttle : 0f, sEngine, ear);
+            sRcsLoop.Set(FlightSeat.Seated ? RcsBlocks.FiringShare : 0f, sRcs, ear);
+            RumbleFrame(FlightSeat.Seated, shooting);
             sMotor.Set(held, sPdcMotor, 250);
             if (shooting)
             {
