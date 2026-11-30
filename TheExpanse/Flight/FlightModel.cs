@@ -356,6 +356,9 @@ namespace TheExpanse
                 }
             }
             catch (System.Exception ex) { Plugin.Log.LogWarning($"[Flight] could not look for untracked pieces aboard: {ex.Message}"); }
+            int dropped = 0;
+            try { dropped = DropDrifted(); }
+            catch (System.Exception ex) { Plugin.Log.LogWarning($"[Flight] could not check the loose things for drifting off: {ex.Message}"); }
             sParked = false;
             if (sParkPivot != sPivot) BackgroundJumped(sPivot - sParkPivot);
             GuardDamage();
@@ -402,8 +405,86 @@ namespace TheExpanse
                     rider.Transform.SetPositionAndRotation(sPivot + ShipRotation * rider.Position, ShipRotation * rider.Rotation);
             sPrevPivot = sPivot;
             sPrevRotation = ShipRotation;
-            Plugin.Log.LogInfo($"[Flight] unparked: the ship caught up {distance:0} m to where the flight has it, {moved} body(ies) moved ({strays} untracked piece(s) taken on first); " +
-                               $"under way again at {Speed:0.0} m/s.");
+            Plugin.Log.LogInfo($"[Flight] unparked: the ship caught up {distance:0} m to where the flight has it, {moved} body(ies) moved ({strays} untracked piece(s) taken on first, " +
+                               $"{dropped} drifted off and left behind); under way again at {Speed:0.0} m/s.");
+        }
+
+        // Loose things that drifted clear of the hull while parked (a panel pulled off and pushed away) are no longer
+        // aboard: the ship's box with its margin still took them in, and they jumped with the ship and followed it.
+        // Inside is decided by the ship's own room volumes (the boxes the game uses for air and the room you are in:
+        // RoomSubVolumeDefinition, include boxes minus exclude boxes), which follow the hull's real shape. A thing in a
+        // room, or touching the ship (lying on the hull or wedged in it: within ReachOfHull), is kept; anything else is no
+        // longer carried and stays where it is. A ship without room volumes falls back to a rougher test: a part of the
+        // ship within FallbackReach, or the ship hit in at least 5 of the 6 directions along its axes.
+        const float ReachOfHull = 0.3f, FallbackReach = 1.5f;
+        static readonly Collider[] sNearHits = new Collider[64];
+
+        static bool InRoom(Vector3 point, List<RoomSubVolumeDefinition> volumes)
+        {
+            bool inside = false;
+            foreach (var v in volumes)
+            {
+                if (v == null) continue;
+                var q = v.transform.InverseTransformPoint(point) - v.Center;
+                var half = v.Size * 0.5f;
+                if (Mathf.Abs(q.x) > Mathf.Abs(half.x) || Mathf.Abs(q.y) > Mathf.Abs(half.y) || Mathf.Abs(q.z) > Mathf.Abs(half.z)) continue;
+                if (v.Mode == RoomSubVolumeDefinition.InclusionMode.Exclude) return false;
+                inside = true;
+            }
+            return inside;
+        }
+
+        static int DropDrifted()
+        {
+            var ship = new HashSet<Rigidbody>();
+            foreach (var c in sBodies) if (!c.Loose && c.Body != null) ship.Add(c.Body);
+            bool Ship(Collider? collider, Rigidbody self) => collider != null && collider.attachedRigidbody != null && collider.attachedRigidbody != self && ship.Contains(collider.attachedRigidbody);
+            var volumes = new List<RoomSubVolumeDefinition>();
+            foreach (var v in Object.FindObjectsOfType<RoomSubVolumeDefinition>())
+                if (v != null && Aboard(v.transform.TransformPoint(v.Center))) volumes.Add(v);
+            bool rooms = volumes.Count > 0;
+            int dropped = 0, inRooms = 0, touching = 0;
+            for (int i = sBodies.Count - 1; i >= 0; i--)
+            {
+                var c = sBodies[i];
+                var body = c.Body;
+                if (!c.Loose || body == null || (body.isKinematic && c.UntilFreed)) continue;
+                var colliders = body.GetComponentsInChildren<Collider>();
+                if (colliders.Length == 0) continue;
+                var bounds = colliders[0].bounds;
+                foreach (var col in colliders) bounds.Encapsulate(col.bounds);
+                if (rooms && InRoom(bounds.center, volumes)) { inRooms++; continue; }
+                bool near = false;
+                float reachOfHull = rooms ? ReachOfHull : FallbackReach;
+                int n = Physics.OverlapBoxNonAlloc(bounds.center, bounds.extents + Vector3.one * reachOfHull, sNearHits, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+                for (int h = 0; h < n && !near; h++) near = Ship(sNearHits[h], body);
+                if (near) touching++;
+                if (!near && !rooms)
+                {
+                    int around = 0;
+                    float reach = sLocalBox.size.magnitude;
+                    foreach (var axis in new[] { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back })
+                    {
+                        var dir = BodyRotation * axis;
+                        int hits = Physics.RaycastNonAlloc(bounds.center, dir, sLandingHits, reach, ~0, QueryTriggerInteraction.Ignore);
+                        for (int h = 0; h < hits; h++) if (Ship(sLandingHits[h].collider, body)) { around++; break; }
+                    }
+                    near = around >= 5;
+                }
+                if (near) continue;
+                sBodies.RemoveAt(i);
+                sCarriedSet?.Remove(body);
+                if (sModes.TryGetValue(body, out var mode)) { body.collisionDetectionMode = mode; sModes.Remove(body); }
+                if (sSolidSaved.TryGetValue(body, out var smooth)) { body.interpolation = smooth; sSolidSaved.Remove(body); }
+                if (sGentle.TryGetValue(body, out var depen)) { body.maxDepenetrationVelocity = depen; sGentle.Remove(body); }
+                sLooseColliders.Remove(body);
+                dropped++;
+                Plugin.Log.LogInfo($"[Flight] '{body.name}' ({body.mass:0} kg) at {bounds.center} drifted clear of the hull while parked " +
+                                   $"({(rooms ? "in no room, touching nothing of the ship" : "nothing of the ship near or around it")}): left where it is, no longer carried.");
+            }
+            Plugin.Log.LogInfo($"[Flight] inside check on sitting down: {(rooms ? $"{volumes.Count} room volume(s) aboard" : "no room volumes aboard, the rough test")}; " +
+                               $"loose things kept: {inRooms} in a room, {touching} touching the ship; {dropped} left behind.");
+            return dropped;
         }
 
         // Level change: everything stops being carried.

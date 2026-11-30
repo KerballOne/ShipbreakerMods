@@ -34,13 +34,15 @@ namespace TheExpanse
             }
             if (sPlugin == null) return;
 
-            bool pull = Plugin.Enabled.Value && (FlightModel.PullActive || DeckBoots.Attached);
+            // seated, its HUD overlay is hidden too (a paused plugin draws nothing): paused whatever its state
+            bool seated = Plugin.Enabled.Value && FlightSeat.Seated;
+            bool pull = seated || (Plugin.Enabled.Value && (FlightModel.PullActive || DeckBoots.Attached));
             if (pull && !sPaused)
             {
-                if (!IsOff()) return;          // locked on (or locking): leave it be
+                if (!seated && !IsOff()) return;          // locked on (or locking): leave it be
                 sPlugin.enabled = false;
                 sPaused = true;
-                Plugin.Log.LogInfo("[Flight] MagBoots paused while the drive pulls aboard.");
+                Plugin.Log.LogInfo(seated ? "[Flight] MagBoots paused while seated (its HUD hidden)." : "[Flight] MagBoots paused while the drive pulls aboard.");
             }
             else if (!pull && sPaused) Resume();
         }
