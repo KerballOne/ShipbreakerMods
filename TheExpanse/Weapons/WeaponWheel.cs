@@ -97,6 +97,92 @@ namespace TheExpanse
             }
             foreach (var (text, _, slot) in sAmmo)
                 if (text != null) text.text = AmmoText(Weapons.SlotMode(slot));
+            foreach (var (text, _, slot, kind) in sCenter)
+                if (text != null) text.text = CenterText(slot, kind);
+            // the wheel's Highlight refreshes the health bar: kept off
+            foreach (var (g, _) in sBarGraphics) if (g != null && g.enabled) g.enabled = false;
+            if (sDumpAt > 0f && Time.unscaledTime >= sDumpAt) { sDumpAt = 0f; DumpLook("seated"); }
+        }
+
+        // ---- the middle circle -------------------------------------------------------------------------------------
+
+        // (text, was, slot, 0 name / 1 percentage / 2 health cross)
+        static readonly List<(TMP_Text text, string was, int slot, int kind)> sCenter = new List<(TMP_Text, string, int, int)>();
+        static readonly List<(UnityEngine.UI.Graphic g, bool enabled)> sBarGraphics = new List<(UnityEngine.UI.Graphic, bool)>();
+
+        static string CenterText(int slot, int kind)
+        {
+            var mode = Weapons.SlotMode(slot);
+            if (kind == 0) return Weapons.Names[(int)mode];
+            if (kind == 1) return AmmoText(mode);
+            return "";
+        }
+
+        static void SwapCenter(ToolSelectionUIController.ToolHighlight h, int slot)
+        {
+            var roots = new[] { h.DurabilityCircle, h.DurabilityBar };
+            var seen = new HashSet<TMP_Text>();
+            foreach (var root in roots)
+            {
+                if (root == null) continue;
+                foreach (var text in root.GetComponentsInChildren<TMP_Text>(true))
+                {
+                    if (text == null || !seen.Add(text)) continue;
+                    int kind = text.name.Contains("Name") ? 0 : text.name.Contains("Percentage") ? 1 : 2;
+                    sCenter.Add((text, text.text, slot, kind));
+                    text.text = CenterText(slot, kind);
+                }
+            }
+            // the health bar's pieces (images under the progress bar), not the circle behind them
+            if (h.ProgressBar != null)
+                foreach (var g in h.ProgressBar.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
+                    if (g != null && !(g is TMP_Text)) { sBarGraphics.Add((g, g.enabled)); g.enabled = false; }
+        }
+
+        // ---- look diagnostics: every graphic of the wheel, once in the suit and once seated ------------------------
+
+        static float sDumpAt;
+        static bool sSuitDumped;
+        static int sSeatDumps;
+
+        internal static void SuitOpened()
+        {
+            if (sSuitDumped || Open) return;
+            sSuitDumped = true;
+            sSuitDumpAt = Time.unscaledTime + 0.5f;
+        }
+        static float sSuitDumpAt;
+
+        internal static void SuitFrame(ToolSelectionUIController wheel)
+        {
+            if (sSuitDumpAt > 0f && Time.unscaledTime >= sSuitDumpAt) { sSuitDumpAt = 0f; sWheel ??= wheel; DumpLook("suit"); }
+        }
+
+        static void DumpLook(string tag)
+        {
+            try
+            {
+                var wheel = sWheel;
+                if (wheel == null) return;
+                var lines = new List<string>();
+                var canvas = wheel.GetComponentInParent<Canvas>();
+                var cam = canvas != null ? canvas.rootCanvas.worldCamera : null;
+                lines.Add($"[Weapons] wheel look ({tag}): canvas camera '{(cam != null ? cam.name : "none")}' enabled {(cam != null && cam.isActiveAndEnabled)}, " +
+                          $"plane {(canvas != null ? canvas.rootCanvas.planeDistance : 0f):0.##}");
+                var roots = new List<Transform> { wheel.transform };
+                if (fOverlay?.GetValue(wheel) is GameObject overlay && overlay != null && !overlay.transform.IsChildOf(wheel.transform)) roots.Add(overlay.transform);
+                foreach (var root in roots)
+                    foreach (var g in root.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
+                    {
+                        if (g == null || !g.gameObject.activeInHierarchy) continue;
+                        var img = g as UnityEngine.UI.Image;
+                        lines.Add($"[Weapons]   {Path(g.transform, 4)}: {g.GetType().Name} on {g.enabled}, color {g.color.r:0.##} {g.color.g:0.##} {g.color.b:0.##} {g.color.a:0.##}, " +
+                                  $"inherited alpha {g.canvasRenderer.GetInheritedAlpha():0.##}, shader {(g.material != null && g.material.shader != null ? g.material.shader.name : "-")}" +
+                                  $"{(img != null && img.sprite != null ? $", sprite {img.sprite.name}" : "")}");
+                    }
+                foreach (var line in lines) Plugin.Log.LogInfo(line);
+            }
+            catch (System.Exception ex) { Plugin.Log.LogWarning($"[Weapons] wheel look dump failed: {ex.Message}"); }
         }
 
         static readonly List<(TMP_Text text, string was, int slot)> sAmmo = new List<(TMP_Text, string, int)>();
@@ -143,8 +229,10 @@ namespace TheExpanse
                 sWasDisabled[i] = h.Disabled;
                 // a segment past the four modes stays greyed out
                 h.Disabled = i >= 4 || !Weapons.Has(Weapons.SlotMode(i));   // greyed out: a weapon this ship hasn't got
-                Hide(h.DurabilityCircle);
-                Hide(h.DurabilityBar);
+                // the middle circle stays, as in the suit: the mode's full name and its ammunition, without the tool's
+                // health bar
+                if (i < 4) SwapCenter(h, i);
+                else { Hide(h.DurabilityCircle); Hide(h.DurabilityBar); }
                 // the slice's "100%" under its label shows the weapon's ammunition left instead (none on HELM)
                 var ammo = i < 4 && Weapons.SlotMode(i) != WeaponMode.Helm && h.DurabilityMirrorText != null ? h.DurabilityMirrorText.GetComponent<TMP_Text>() : null;
                 if (ammo != null && Weapons.Has(Weapons.SlotMode(i)))
@@ -153,7 +241,6 @@ namespace TheExpanse
                     if (!h.DurabilityMirrorText!.activeSelf) { sShown.Add(h.DurabilityMirrorText); h.DurabilityMirrorText.SetActive(true); }
                 }
                 else Hide(h.DurabilityMirrorText);
-                if (h.ProgressBar != null) Hide(h.ProgressBar.gameObject);
                 if (i < 4) SwapLabels(h, i);
             }
             // seen through the faded suit HUD
@@ -167,6 +254,7 @@ namespace TheExpanse
             int slot = Mathf.Min(Weapons.SlotOf(Weapons.Mode), highlights.Count - 1);
             fSelect?.SetValue(wheel, slot);
             wheel.Highlight(slot);
+            if (sSeatDumps < 3) { sSeatDumps++; sDumpAt = Time.unscaledTime + 0.5f; }
             LateFrame();
         }
 
@@ -181,6 +269,11 @@ namespace TheExpanse
             foreach (var (text, was, _) in sTexts) if (text != null) text.text = was;
             foreach (var (text, was, _) in sAmmo) if (text != null) text.text = was;
             sAmmo.Clear();
+            foreach (var (text, was, _, _) in sCenter) if (text != null) text.text = was;
+            sCenter.Clear();
+            foreach (var (g, enabled) in sBarGraphics) if (g != null) g.enabled = enabled;
+            sBarGraphics.Clear();
+            sDumpAt = 0f;
             sTexts.Clear();
             foreach (var go in sShown) if (go != null) go.SetActive(false);
             sShown.Clear();
@@ -299,5 +392,18 @@ namespace TheExpanse
             names.Reverse();
             return string.Join("/", names);
         }
+    }
+
+    // the suit's own wheel, for the one look dump to compare against
+    [HarmonyPatch(typeof(ToolSelectionUIController), nameof(ToolSelectionUIController.SetMenuVisibility))]
+    internal static class ToolSelection_SetMenuVisibility_Look_Patch
+    {
+        private static void Postfix(bool visible) { if (visible) WeaponWheel.SuitOpened(); }
+    }
+
+    [HarmonyPatch(typeof(ToolSelectionUIController), "Update")]
+    internal static class ToolSelection_Update_Look_Patch
+    {
+        private static void Postfix(ToolSelectionUIController __instance) => WeaponWheel.SuitFrame(__instance);
     }
 }

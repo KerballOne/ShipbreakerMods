@@ -19,7 +19,7 @@ namespace TheExpanse
     // the screen in the two outside views.
     internal static class FlightCamera
     {
-        enum View { Outside, Nose, Seat, Work }     // Work: the tow truck's arms view
+        enum View { Outside, Nose, Seat, Work, Grapple }     // Work, Grapple: the tow truck's cutter and grappler views
 
         const float StartPitch = 45f;
         const float WallMargin = 1.5f;          // m kept between the camera and a wall in the way
@@ -41,6 +41,7 @@ namespace TheExpanse
         internal static void Begin(Transform chair)
         {
             End();
+            sBeforeTool = null;
             sFrame = chair;
             MeasureShip(chair);
             sDistance = Plugin.FlightCameraDistance.Value > 0f ? Plugin.FlightCameraDistance.Value : sShipLength * 1.3f;
@@ -90,7 +91,7 @@ namespace TheExpanse
             sFrame = null;
         }
 
-        internal static string ViewName => !sActive ? "none" : sView == View.Outside ? "outside" : sView == View.Nose ? "nose" : "seat";
+        internal static string ViewName => !sActive ? "none" : sView == View.Outside ? "outside" : sView == View.Nose ? "nose" : sView == View.Work ? "cutters" : sView == View.Grapple ? "grapplers" : "seat";
         internal static Vector3 CameraPosition => sPosition;
         internal static Quaternion CameraRotation => sRotation;
         // the outside or nose view (the camera moved off the pilot)
@@ -126,9 +127,30 @@ namespace TheExpanse
         internal static void CycleView()
         {
             if (!sActive) return;
-            // the tow truck: outside and nose only (from its seat the helmet view sees the cab's insides)
-            if (TowTruck.Present) { SetView(sView == View.Outside ? View.Nose : sView == View.Nose ? View.Work : View.Outside); return; }
+            // the tow truck: outside, nose, cutters, grapplers (no seat view: from its seat the helmet sees the cab's insides)
+            if (TowTruck.Present) { SetView(sView == View.Outside ? View.Nose : sView == View.Nose ? View.Work : sView == View.Work ? View.Grapple : View.Outside); return; }
             SetView(sView == View.Outside ? View.Nose : sView == View.Nose ? View.Seat : View.Outside);
+        }
+
+        // The tow truck's tools pick their view: CUTTER the cutter view, GRAPPLE the grappler view; back at HELM the view
+        // there was before.
+        static View? sBeforeTool;
+
+        internal static void ToolView(WeaponMode mode)
+        {
+            if (!sActive || !TowTruck.Present) return;
+            var want = mode == WeaponMode.Cutter ? View.Work : mode == WeaponMode.Grapple ? View.Grapple : (View?)null;
+            if (want != null)
+            {
+                if (sBeforeTool == null) sBeforeTool = sView;
+                if (sView != want.Value) SetView(want.Value);
+            }
+            else if (sBeforeTool != null)
+            {
+                // off the tools (HELM, PDC): the outside view
+                if (sView != View.Outside) SetView(View.Outside);
+                sBeforeTool = null;
+            }
         }
 
         static void SetView(View view)
@@ -137,9 +159,9 @@ namespace TheExpanse
             Helmet(view == View.Seat);
             Hud(view == View.Seat);
             if (view == View.Nose) { sLookYaw = sLookPitch = 0f; sNoseZoom = NoseZoomStart; }
-            if (view == View.Work) { sLookYaw = sLookPitch = 0f; sNoseZoom = 1f; }
+            if (view == View.Work || view == View.Grapple) { sLookYaw = sLookPitch = 0f; sNoseZoom = 1f; }
             Plugin.Log.LogInfo(view == View.Outside ? "[Flight] view: outside the ship."
-                             : view == View.Nose ? "[Flight] view: the nose." : view == View.Work ? "[Flight] view: the truck's arms." : "[Flight] view: the seat.");
+                             : view == View.Nose ? "[Flight] view: the nose." : view == View.Work ? "[Flight] view: the truck's cutters." : view == View.Grapple ? "[Flight] view: the truck's grapplers." : "[Flight] view: the seat.");
         }
 
         // The helmet's mesh in front of the camera, through the game's own event.
@@ -190,7 +212,7 @@ namespace TheExpanse
                 pitch = device.RightStickY.Value * 90f * Time.unscaledDeltaTime;
                 zoom = (device.RightTrigger.Value - device.LeftTrigger.Value) * Time.unscaledDeltaTime;
             }
-            if (sView == View.Nose || sView == View.Work)
+            if (sView == View.Nose || sView == View.Work || sView == View.Grapple)
             {
                 // looking around turns slower the more it is zoomed; the wheel / triggers zoom (2x when the view opens)
                 sLookYaw = Mathf.Clamp(sLookYaw + yaw / sNoseZoom, -170f, 170f);
@@ -230,7 +252,7 @@ namespace TheExpanse
         {
             if (!sActive || sFrame == null) return;
             Axes(out var center, out var forward, out var up);
-            // the tow truck's arms view: just behind the arms, above the nose, looking ahead and down at them
+            // the tow truck's cutter view: between the cutter arms, looking ahead and a little down
             if (sView == View.Work && TowTruck.Transform != null)
             {
                 var truck = TowTruck.Transform;
@@ -238,7 +260,15 @@ namespace TheExpanse
                 sRotation = Quaternion.LookRotation(TowTruck.Forward, truck.up) * Quaternion.Euler(Plugin.TowingWorkPitch.Value + sLookPitch, sLookYaw, 0f);
                 return;
             }
-            if (sView == View.Nose || sView == View.Work)
+            // the tow truck's grappler view: between the legs, looking back (to the tail) and down
+            if (sView == View.Grapple && TowTruck.Transform != null)
+            {
+                var truck = TowTruck.Transform;
+                sPosition = truck.TransformPoint(Plugin.TowingGrappleView.Value);
+                sRotation = Quaternion.LookRotation(-TowTruck.Forward, truck.up) * Quaternion.Euler(Plugin.TowingGrapplePitch.Value + sLookPitch, sLookYaw, 0f);
+                return;
+            }
+            if (sView == View.Nose || sView == View.Work || sView == View.Grapple)
             {
                 sPosition = sFrame.TransformPoint(sLocalNose);
                 sRotation = Quaternion.LookRotation(forward, up) * Quaternion.Euler(sLookPitch, sLookYaw, 0f);
@@ -330,7 +360,7 @@ namespace TheExpanse
             sSavedRotation = t.rotation;
             sSavedFar = camera.farClipPlane;
             sSavedFov = camera.fieldOfView;
-            if (sView == View.Nose || sView == View.Work) camera.fieldOfView = Zoomed(sSavedFov);
+            if (sView == View.Nose || sView == View.Work || sView == View.Grapple) camera.fieldOfView = Zoomed(sSavedFov);
             t.SetPositionAndRotation(sPosition, sRotation);
             camera.farClipPlane = Mathf.Max(sSavedFar, 20000f);
             FogOff(camera, !Plugin.FlightOutsideFog.Value);
@@ -355,7 +385,7 @@ namespace TheExpanse
         internal static float ViewFov(Camera camera)
         {
             if (sMoved) return camera.fieldOfView;           // while drawing, the camera already has the zoomed one
-            return sActive && (sView == View.Nose || sView == View.Work) ? Zoomed(camera.fieldOfView) : camera.fieldOfView;
+            return sActive && (sView == View.Nose || sView == View.Work || sView == View.Grapple) ? Zoomed(camera.fieldOfView) : camera.fieldOfView;
         }
 
         static void Restore()

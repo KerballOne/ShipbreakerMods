@@ -34,6 +34,8 @@ namespace TheExpanse
         static readonly MethodInfo? mCalculate = AccessTools.Method(typeof(RigidbodyUtils), "CalculateMassRatio");
 
         static GrapplingHook? sSuit;
+        // where the suit's grapple would snap its crosshair (its reticle point), for the HUD's log
+        internal static Vector3? HookPoint => sSuit != null && sSuit.HitTransform != null ? sSuit.ReticleObjectPosition : (Vector3?)null;
         static LaserRope? sSuitRope;
         static LaserRope? sCopy;                  // the right leg's line, drawn only
         static bool sEquipped, sOffsetSet;
@@ -53,9 +55,11 @@ namespace TheExpanse
         static readonly string[] Inputs = { GameplayActions.GameplayActionSet.GrappleFire.ToString(), GameplayActions.GameplayActionSet.RetractionModifier.ToString() };
 
         static bool Piloting => TowTruck.Piloting;
-        static bool InMode => Piloting && Weapons.Allowed && Weapons.Mode == WeaponMode.Grapple;
+        internal static bool InMode => Piloting && Weapons.Allowed && Weapons.Mode == WeaponMode.Grapple;
 
         internal static bool Ready => TowTools.LeftGrapple != null || TowTools.RightGrapple != null;
+        // the body on the grapple beam, if any
+        internal static Rigidbody? HeldBody => Holding ? sSuit!.GrappledRigidbody : null;
         internal static bool Holding => sSuitRope != null && sSuitRope.IsInitialized && sSuit != null && sSuit.GrappledRigidbody != null;
         internal static float LoadTonnes => Holding ? sSuit!.GrappledRigidbody.mass / 1000f : 0f;
         internal static Vector3 HeldPoint => Holding ? sSuitRope!.EndPoint : Vector3.zero;
@@ -64,7 +68,7 @@ namespace TheExpanse
         internal static float Taut => Holding ? 1f : 0f;
         internal static string State => !Holding ? "" : sSuit!.GrappledMassRatio >= 1f ? "PULLING THE TRUCK" : "HELD";
 
-        internal static bool KeepsOn(string action) => InMode && !WeaponWheel.Open && System.Array.IndexOf(Inputs, action) >= 0;
+        internal static bool KeepsOn(string action) => InMode && !WeaponWheel.Open && !Weapons.Looking && System.Array.IndexOf(Inputs, action) >= 0;
 
         internal static void Reset()
         {
@@ -423,7 +427,27 @@ namespace TheExpanse
             }
         }
 
-        // Physics is the stock rope's own.
+        // In the way of the beam: the stock beam breaks when something stays in its way (it glows red first); the truck
+        // itself (its hull, arms, legs and fittings) is not in the way of its own beam, which is drawn from its leg.
+        static readonly FieldInfo? fResolve = AccessTools.Field(typeof(LaserRope), "mResolveIntersection");
+        static readonly FieldInfo? fHandle = AccessTools.Field(typeof(LaserRope), "mReduceRaycastsHandle");
+        static readonly FieldInfo? fHits = AccessTools.Field(typeof(LaserRope), "mIntersectingHits");
+
+        [HarmonyPatch(typeof(LaserRope), "ResolveRopeIntersection")]
+        static class TruckNotInTheWay
+        {
+            static void Prefix(LaserRope __instance)
+            {
+                if (!Piloting || __instance != sSuitRope || fResolve == null || fHandle == null || fHits == null) return;
+                if (!(fResolve.GetValue(__instance) is bool pending) || !pending) return;
+                if (fHandle.GetValue(__instance) is Unity.Jobs.JobHandle handle) handle.Complete();
+                if (!(fHits.GetValue(__instance) is Unity.Collections.NativeList<RaycastHit> hits) || !hits.IsCreated) return;
+                for (int i = hits.Length - 1; i >= 0; i--)
+                    if (TowTruck.IsTruck(hits[i].collider)) hits.RemoveAtSwapBack(i);
+            }
+        }
+
+        // Physics is the stock beam's own.
         internal static void FixedStep() { }
     }
 }

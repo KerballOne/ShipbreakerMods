@@ -6,7 +6,7 @@ using UnityEngine.Rendering.HighDefinition;
 namespace TheExpanse
 {
     // The tow truck's lights ([Towing] Lights): two headlights on the front of its body, looking ahead past the arms, and
-    // floodlights in a 6 x 3 grid just under its belly, each a wide cone straight down, overlapping so the whole
+    // floodlights in a 6 x 3 grid under its belly, each a wide cone straight down, overlapping so the whole
     // underside is lit. No shadows (cheap, and the hull's own mesh would block a light sitting on it). Children of the
     // truck, so they go where it goes. Positions in the truck model's units (nose at -X, up +Y, right +Z).
     internal static class TowLights
@@ -17,6 +17,9 @@ namespace TheExpanse
         const float FloodY = -4.6f;
 
         static readonly List<HDAdditionalLightData> sHead = new List<HDAdditionalLightData>();
+        // each light's way onto the hull (model axes): the headlights back onto the nose, the middle row up onto the
+        // belly, the outer rows out and up onto the blue sides (the engine's grey sides at the tail)
+        static readonly Dictionary<Transform, Vector3> sOnto = new Dictionary<Transform, Vector3>();
         static readonly List<HDAdditionalLightData> sFlood = new List<HDAdditionalLightData>();
         static GameObject? sRoot;
 
@@ -26,10 +29,17 @@ namespace TheExpanse
             sRoot = new GameObject("TheExpanse_TowLights");
             sRoot.transform.SetParent(truck, false);
             foreach (var p in Headlights)
-                sHead.Add(Spot("Headlight", p, Vector3.left, 50f, 400f, new Color(1f, 0.96f, 0.88f)));
+            {
+                var l = Spot("Headlight", p, Vector3.left, 50f, 400f, new Color(1f, 0.96f, 0.88f));
+                sHead.Add(l); sOnto[l.transform] = Vector3.right;
+            }
             foreach (var x in FloodX)
                 foreach (var z in FloodZ)
-                    sFlood.Add(Spot("Floodlight", new Vector3(x, FloodY, z), Vector3.down, 130f, 120f, new Color(0.92f, 0.95f, 1f)));
+                {
+                    var l = Spot("Floodlight", new Vector3(x, FloodY, z), Vector3.down, 130f, 120f, new Color(0.92f, 0.95f, 1f));
+                    sFlood.Add(l);
+                    sOnto[l.transform] = z == 0f ? Vector3.up : new Vector3(0f, 1f, Mathf.Sign(z)).normalized;
+                }
             Apply();
             Plugin.Log.LogInfo($"[Towing] truck lights: {sHead.Count} headlight(s), {sFlood.Count} floodlight(s) under the belly.");
         }
@@ -40,6 +50,7 @@ namespace TheExpanse
             sRoot = null;
             sHead.Clear();
             sFlood.Clear();
+            sOnto.Clear();
         }
 
         // After the settings change (every frame is cheap enough: a few lights).
@@ -66,7 +77,8 @@ namespace TheExpanse
                 DrivePlume.SetBrightness(sGlow, 3f);
             }
             var b = mesh.bounds;
-            int n = 0;
+            int n = 0, flush = 0;
+            Physics.SyncTransforms();
             foreach (var light in sHead.ConvertAll(l => l.transform).Concat(sFlood.ConvertAll(l => l.transform)))
             {
                 if (light == null) continue;
@@ -92,9 +104,101 @@ namespace TheExpanse
                 var gr = glow.GetComponent<MeshRenderer>();
                 gr.sharedMaterial = sGlow;
                 gr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (Flush(light, b, s)) flush++;
                 n++;
             }
-            Plugin.Log.LogInfo($"[Towing] {n} lamp housing(s) fitted.");
+            Plugin.Log.LogInfo($"[Towing] {n} lamp housing(s) fitted, {flush} moved flush onto the hull.");
+        }
+
+        // A lamp moved along its way onto the hull until its housing touches it: the housing's box (in the light's own
+        // axes: its face at the light, its depth behind) set against the surface hit, by its extent along the surface's
+        // normal, so its top or side lies on the hull; the light still shines the way it did.
+        static bool Flush(Transform light, Bounds b, float s)
+        {
+            var mesh = TowTruck.HullCollider != null ? TowTruck.HullCollider.sharedMesh : null;
+            if (mesh == null || sRoot == null || !sOnto.TryGetValue(light, out var onto)) return false;
+            // from just outside (a floodlight's own place under the belly), or well out in front (a headlight, set in the nose)
+            bool head = sHead.Exists(h => h != null && h.transform == light);
+            var was = light.localPosition;
+            bool hit = false;
+            Vector3 point = default, normal = default;
+            if (onto.z != 0f)
+            {
+                // an outer row: in from well outside the hull, level, onto its side (the blue sides, the grey engine
+                // sides at the back), tried from mid-side upward (then lower); the first upright face found
+                // (a slanted underside is passed over: the lamp is raised until it sits on the side itself)
+                float side = Mathf.Sign(onto.z), outside = mesh.bounds.max.z + 3f;
+                bool any = false;
+                Vector3 firstPoint = default, firstNormal = default;
+                foreach (var y in SideHeights)
+                {
+                    var start = new Vector3(was.x, y, side * Mathf.Max(outside, -mesh.bounds.min.z + 3f));
+                    if (!HitHull(mesh, start, new Vector3(0f, 0f, -side), out var p, out var n)) continue;
+                    if (!any) { any = true; firstPoint = p; firstNormal = n; }
+                    if (Mathf.Abs(n.z) < UprightSide) continue;
+                    point = p; normal = n; hit = true; break;
+                }
+                if (!hit && any) { point = firstPoint; normal = firstNormal; hit = true; }
+                if (hit) onto = new Vector3(0f, 0f, -side);
+            }
+            if (!hit) hit = HitHull(mesh, was - onto * (head ? 10f : 0.5f), onto, out point, out normal);
+            if (!hit)
+            {
+                Plugin.Log.LogInfo($"[Towing] lamp at {light.localPosition}: no hull along {onto}; left where it is.");
+                return false;
+            }
+            float depth = b.max.y * s;
+            var half = new Vector3(b.size.x * s * 0.5f, b.size.z * s * 0.5f, depth * 0.5f);
+            var r = light.localRotation;
+            float extent = Mathf.Abs(Vector3.Dot(r * Vector3.right, normal)) * half.x + Mathf.Abs(Vector3.Dot(r * Vector3.up, normal)) * half.y
+                         + Mathf.Abs(Vector3.Dot(r * Vector3.forward, normal)) * half.z;
+            var center = point + normal * extent;
+            light.localPosition = center - r * new Vector3(0f, 0f, -depth * 0.5f);
+            if (Plugin.TowingLog.Value)
+                Plugin.Log.LogInfo($"[Towing] lamp from {was} to {light.localPosition} (model units), on the hull at {point}, its normal {normal}.");
+            return true;
+        }
+
+        // The nearest crossing of a line with the truck's hull mesh (model units, either side of each triangle; the
+        // physics' own cast only meets a triangle's front and missed most of the hull from below).
+        // the heights (model units) an outer-row lamp is tried at on the truck's side, upper first
+        static readonly float[] SideHeights = { -2.4f, -2.1f, -1.8f, -1.5f, -1.2f, -0.9f, -0.6f, -0.3f, 0f, -3f, -3.6f };
+        const float UprightSide = 0.95f;                   // a side face: its normal at most ~18 degrees off level
+
+        static Vector3[]? sVerts;
+        static int[]? sTris;
+        static Mesh? sFor;
+
+        static bool HitHull(Mesh mesh, Vector3 from, Vector3 dir, out Vector3 point, out Vector3 normal)
+        {
+            point = normal = Vector3.zero;
+            if (sFor != mesh) { sVerts = mesh.vertices; sTris = mesh.triangles; sFor = mesh; }
+            var v = sVerts!; var t = sTris!;
+            dir = dir.normalized;
+            float best = float.MaxValue;
+            for (int i = 0; i + 2 < t.Length; i += 3)
+            {
+                Vector3 a = v[t[i]], b = v[t[i + 1]], c = v[t[i + 2]];
+                Vector3 e1 = b - a, e2 = c - a;
+                var p = Vector3.Cross(dir, e2);
+                float det = Vector3.Dot(e1, p);
+                if (Mathf.Abs(det) < 1e-8f) continue;
+                float inv = 1f / det;
+                var q = from - a;
+                float u = Vector3.Dot(q, p) * inv;
+                if (u < 0f || u > 1f) continue;
+                var w = Vector3.Cross(q, e1);
+                float vv = Vector3.Dot(dir, w) * inv;
+                if (vv < 0f || u + vv > 1f) continue;
+                float d = Vector3.Dot(e2, w) * inv;
+                if (d <= 1e-4f || d >= best) continue;
+                best = d;
+                var n = Vector3.Cross(e1, e2).normalized;
+                normal = Vector3.Dot(n, dir) > 0f ? -n : n;        // facing back along the line, out of the hull
+            }
+            if (best == float.MaxValue) return false;
+            point = from + dir * best;
+            return true;
         }
 
         static HDAdditionalLightData Spot(string name, Vector3 local, Vector3 direction, float angle, float range, Color color)

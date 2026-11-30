@@ -68,6 +68,7 @@ namespace TheExpanse
                 return;
             }
             Mode = mode;
+            FlightCamera.ToolView(mode);       // the tow truck's tools pick their view
             Plugin.Log.LogInfo($"[Weapons] mode {ModeName} ({how}).");
         }
 

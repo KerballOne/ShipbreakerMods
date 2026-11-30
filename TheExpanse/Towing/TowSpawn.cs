@@ -27,6 +27,8 @@ namespace TheExpanse
         internal static bool Active { get; private set; }
         // Where the ship was meant to be (world box, from the prefabs), for the log.
         internal static Bounds PlannedBox { get; private set; }
+        // the towed ship's name (its ShipPreview's), for the HUD's marker
+        internal static string ShipName { get; private set; } = "";
 
         internal static void Reset() => Active = false;
 
@@ -78,6 +80,7 @@ namespace TheExpanse
             box.center += shift;
             PlannedBox = box;
             Active = true;
+            ShipName = shipPreview.ShipName ?? "";
             Plugin.Log.LogInfo($"[Towing] '{shipPreview.ShipName}' moved by {shift} to right in front of the truck (its nose at {nose}): " +
                                $"it reaches x {box.min.x:0} to {box.max.x:0}, z {box.min.z:0} to {box.max.z:0} ({box.size.z:0} m long).");
         }

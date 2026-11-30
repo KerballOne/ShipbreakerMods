@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using BBI.Unity.Game;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
@@ -38,6 +39,7 @@ namespace TheExpanse
 
         internal static Transform? Transform => sTruck != null ? sTruck.transform : null;
         internal static Rigidbody? Body => sBody;
+        internal static MeshCollider? HullCollider => sCollider;
         internal static bool Present => sTruck != null;
         internal static float Scale => Mathf.Max(0.1f, Plugin.TowingTruckScale.Value);
         // the truck's nose direction and size, in the world / meters
@@ -53,8 +55,8 @@ namespace TheExpanse
         // the truck's hull, its arms, or anything fitted on it
         internal static bool IsTruck(Collider? collider) => collider != null && sTruck != null && collider.transform.IsChildOf(sTruck.transform);
 
-        // The ship to tow: its box (world) as it spawned.
-        internal static bool TryTarget(out Bounds box) { box = sTargetBox; return sHaveTarget; }
+        // The ship to tow: its box (world), where it is now (TryTarget, below).
+
 
         internal static void Reset()
         {
@@ -204,16 +206,85 @@ namespace TheExpanse
             Plugin.Log.LogInfo($"[Towing] inside the truck's box: {(names.Count == 0 ? "nothing" : string.Join("; ", names))}.");
         }
 
-        // The ship's box, from its parts as spawned (once).
+        // The ship's box, from its parts: found once as spawned, then measured again from where those parts are now a few
+        // times a second (the marker follows the ship as it is towed; parts gone are left out).
+        static readonly List<Transform> sTargetParts = new List<Transform>();
+        static float sNextMeasure;
+
+        internal static bool TryTarget(out Bounds box)
+        {
+            if (sHaveTarget && Time.unscaledTime >= sNextMeasure) Measure();
+            box = sTargetBox;
+            return sHaveTarget;
+        }
+
+        // The ship in its loose sections: its parts grouped by the body that carries them (a piece cut free is a body of
+        // its own), each section its box and mass. The heaviest is the ship itself, by its name; every other section of
+        // at least [Towing] SectionMinTonnes is marked too, its name with " (n)" (numbered as first seen, kept).
+        internal sealed class Section
+        {
+            internal Bounds Box;
+            internal float Tonnes;
+            internal int Number;                    // 1: the heaviest (the ship's name alone)
+            internal Rigidbody? Body;
+        }
+
+        internal static readonly List<Section> Sections = new List<Section>();
+        static readonly Dictionary<Object, Section> sByBody = new Dictionary<Object, Section>();
+        static readonly Dictionary<Rigidbody, int> sNumbers = new Dictionary<Rigidbody, int>();
+        static int sNextNumber = 2, sLoggedSections = -1;
+
+        static void Measure()
+        {
+            sNextMeasure = Time.unscaledTime + 0.25f;
+            sTargetParts.RemoveAll(t => t == null);
+            sByBody.Clear();
+            bool any = false;
+            foreach (var t in sTargetParts)
+            {
+                var p = t.position;
+                if (!any) { sTargetBox = new Bounds(p, Vector3.zero); any = true; } else sTargetBox.Encapsulate(p);
+                var body = t.GetComponentInParent<Rigidbody>();
+                if (body == null || body == Body) continue;
+                if (sByBody.TryGetValue(body, out var s)) s.Box.Encapsulate(p);
+                else sByBody[body] = new Section { Box = new Bounds(p, Vector3.zero), Tonnes = body.mass / 1000f, Body = body };
+            }
+            sHaveTarget = any;
+            Sections.Clear();
+            float min = Mathf.Max(0f, Plugin.TowingSectionMin.Value);
+            Section? heaviest = null;
+            foreach (var s in sByBody.Values) if (heaviest == null || s.Tonnes > heaviest.Tonnes) heaviest = s;
+            foreach (var s in sByBody.Values)
+            {
+                if (s != heaviest && s.Tonnes < min) continue;
+                if (s == heaviest) s.Number = 1;
+                else
+                {
+                    if (!sNumbers.TryGetValue(s.Body!, out var n)) sNumbers[s.Body!] = n = sNextNumber++;
+                    s.Number = n;
+                }
+                Sections.Add(s);
+            }
+            Sections.Sort((a, b) => a.Number.CompareTo(b.Number));
+            // nothing carried by a body (should not be): the whole ship as one
+            if (Sections.Count == 0 && any) Sections.Add(new Section { Box = sTargetBox, Number = 1 });
+            if (Sections.Count != sLoggedSections)
+            {
+                sLoggedSections = Sections.Count;
+                Plugin.Log.LogInfo($"[Towing] the ship is in {Sections.Count} marked section(s) ({sByBody.Count} bodies in all): " +
+                                   string.Join("; ", Sections.ConvertAll(s => $"({s.Number}) {s.Tonnes:N1} t, {s.Box.size.x:0} x {s.Box.size.y:0} x {s.Box.size.z:0} m")));
+            }
+        }
+
         static void FindTarget()
         {
             sHaveTarget = false;
+            sTargetParts.Clear();
+            Sections.Clear(); sNumbers.Clear(); sNextNumber = 2; sLoggedSections = -1;
             foreach (var part in Object.FindObjectsOfType<StructurePart>())
-            {
-                if (!FlightModel.IsShipPart(part)) continue;
-                var p = part.transform.position;
-                if (!sHaveTarget) { sTargetBox = new Bounds(p, Vector3.zero); sHaveTarget = true; } else sTargetBox.Encapsulate(p);
-            }
+                if (FlightModel.IsShipPart(part)) sTargetParts.Add(part.transform);
+            sHaveTarget = sTargetParts.Count > 0;
+            if (sHaveTarget) Measure();
             if (sHaveTarget)
                 Plugin.Log.LogInfo($"[Towing] the ship to tow: middle {sTargetBox.center}, {sTargetBox.size.x:0} x {sTargetBox.size.y:0} x {sTargetBox.size.z:0} m " +
                                    $"(planned z {TowSpawn.PlannedBox.min.z:0} to {TowSpawn.PlannedBox.max.z:0}, spawned z {sTargetBox.min.z:0} to {sTargetBox.max.z:0}).");

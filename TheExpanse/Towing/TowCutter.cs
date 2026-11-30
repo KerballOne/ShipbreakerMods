@@ -56,8 +56,10 @@ namespace TheExpanse
         internal static void Reset()
         {
             PutOriginsBack();
+            TowStockHud.Reset();
             sScalpelState = sSawState = CuttingState.Ready;
             sScalpelFX = null; sSawFX = null;
+            sRail = null; sCutting = null;
             sPass = Pass.None;
         }
 
@@ -69,6 +71,34 @@ namespace TheExpanse
             if (TowTruck.Piloting && TowTools.Scalpel != null && TowTools.Saw != null) MoveOrigins();
             else PutOriginsBack();
             Beams();
+            TurnSaw();
+            TowStockHud.Frame();
+        }
+
+        // The split saw's cutting guide (the flat rail at the saw's tip) turned about the barrel with the saw's cut (its
+        // Rotate Angle): level for a level cut, upright for an upright one. The tool itself stays as it is.
+        static Transform? sRail;
+        static Vector3 sRailPos;
+        static Quaternion sRailRot;
+        static float sSawRoll;
+        static CuttingController? sCutting;
+
+        static void TurnSaw()
+        {
+            var muzzle = TowTools.Saw;
+            var tool = muzzle != null ? muzzle.parent : null;
+            var rail = tool != null ? tool.Find("Rail") : null;
+            if (rail == null || muzzle == null) return;
+            if (sRail != rail) { sRail = rail; sRailPos = rail.localPosition; sRailRot = rail.localRotation; sSawRoll = 0f; }
+            if (sCutting == null) sCutting = Object.FindObjectOfType<CuttingController>();
+            var r = sCutting != null ? sCutting.CutRotation : Vector2.right;
+            float want = r.sqrMagnitude > 1e-6f ? Mathf.Atan2(r.y, r.x) * Mathf.Rad2Deg : 0f;
+            sSawRoll = Mathf.MoveTowardsAngle(sSawRoll, want, 540f * Time.deltaTime);
+            // about the barrel's line (through the nozzle, along the tool's length)
+            var turn = Quaternion.AngleAxis(sSawRoll, Vector3.forward);
+            var axis = new Vector3(muzzle.localPosition.x, muzzle.localPosition.y, sRailPos.z);
+            rail.localPosition = axis + turn * (sRailPos - axis);
+            rail.localRotation = turn * sRailRot;
         }
 
         static void MoveOrigins()
@@ -162,9 +192,13 @@ namespace TheExpanse
                 var scalpel = fScalpel?.GetValue(__instance) as ScalpelController;
                 if (cutting == null || scalpel == null) return true;
                 try { mCooldown?.Invoke(__instance, null); } catch { }
-                cutting.UpdateCutterPassive();
-                Run(__instance, Pass.Scalpel, CuttingToolController.CutterMode.Scalpel, ref sScalpelState, TowTools.Scalpel, scalpel.UpdateScalpel);
-                Run(__instance, Pass.Saw, CuttingToolController.CutterMode.Cutter, ref sSawState, TowTools.Saw, cutting.UpdateCutter);
+                // each pass ends with that arm's clone of the suit cutter's HUD running its own update (TowStockHud)
+                Run(__instance, Pass.Scalpel, CuttingToolController.CutterMode.Scalpel, ref sScalpelState, TowTools.Scalpel,
+                    () => { scalpel.UpdateScalpel(); TowStockHud.Drive(scalpel: true); });
+                // the saw's own "cut done" (its cut speed and cool-down) inside its pass: it only lets the saw ready again
+                // while the cutter is in saw mode, and outside the pass it is the scalpel's (the saw stuck after one cut)
+                Run(__instance, Pass.Saw, CuttingToolController.CutterMode.Cutter, ref sSawState, TowTools.Saw,
+                    () => { cutting.UpdateCutterPassive(); cutting.UpdateCutter(); TowStockHud.Drive(scalpel: false); });
                 return false;
             }
         }
@@ -234,6 +268,7 @@ namespace TheExpanse
             static bool Prefix(LynxControls.ActionSetAndId actionSetAndId, ref bool __result)
             {
                 if (!Override(actionSetAndId, out var a)) return true;
+                if (Weapons.Looking) { __result = false; return false; }     // holding View: the triggers zoom, the cutters stay off
                 __result = FlightControls.WasPressed(a);
                 return false;
             }
@@ -245,6 +280,7 @@ namespace TheExpanse
             static bool Prefix(LynxControls.ActionSetAndId actionSetAndId, ref bool __result)
             {
                 if (!Override(actionSetAndId, out var a)) return true;
+                if (Weapons.Looking) { __result = false; return false; }     // holding View: the triggers zoom, the cutters stay off
                 __result = FlightControls.Held(a);
                 return false;
             }
@@ -256,6 +292,7 @@ namespace TheExpanse
             static bool Prefix(LynxControls.ActionSetAndId actionSetAndId, ref bool __result)
             {
                 if (!Override(actionSetAndId, out var a)) return true;
+                if (Weapons.Looking) { __result = false; return false; }     // holding View: the triggers zoom, the cutters stay off
                 var action = FlightControls.Get(a);
                 __result = action.WasHeld && !action.Held;
                 return false;

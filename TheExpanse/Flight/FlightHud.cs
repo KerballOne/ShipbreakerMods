@@ -27,6 +27,8 @@ namespace TheExpanse
         const float GaugeHeight = 280f, GaugeWidth = 14f, Edge = 36f;
 
         static GameObject? sCanvas;
+        // the flight HUD's own canvas (over the suit's HUD, not faded with it): the tow truck's cutter HUDs go on it
+        internal static Transform? CanvasTransform => sCanvas != null ? sCanvas.transform : null;
         static RectTransform? sReadout, sDriveFill, sRcsFill, sPrompt;
         static TextMeshProUGUI? sSetupText;
         static TextMeshProUGUI? sClock;
@@ -232,7 +234,7 @@ namespace TheExpanse
             sPdcCrosses.Clear();
             sBubble = sPrograde = sRetrograde = sHoldIcon = null;
             sHome = sHomeArrow = null;
-            sTow = sTowArrow = null; sTowText = null;
+            sTows.Clear();
             sHomeText = null;
             sPromptIcon = null;
             sClock = null;
@@ -402,7 +404,11 @@ namespace TheExpanse
             sAim!.gameObject.SetActive(show && !torp);
             sTorp!.gameObject.SetActive(torp);
             bool tow = show && TowTruck.Present && (Weapons.Mode == WeaponMode.Cutter || Weapons.Mode == WeaponMode.Grapple);
-            if (!tow) { sScalpelMark?.gameObject.SetActive(false); sSawMark?.gameObject.SetActive(false); sAim.localScale = Vector3.one; }
+            if (!tow)
+            {
+                sScalpelMark?.gameObject.SetActive(false); sSawMark?.gameObject.SetActive(false); sAim.localScale = Vector3.one;
+                var cursor = sAim.GetComponent<RawImage>(); if (cursor != null && cursor.color.a < 0.5f) { var cc = cursor.color; cc.a = WeaponColor.a; cursor.color = cc; }
+            }
             if (!show) return;
             var size = ((RectTransform)sCanvas!.transform).rect.size;
             float half = size.y * 0.5f;
@@ -445,10 +451,21 @@ namespace TheExpanse
         {
             sPdcBar!.gameObject.SetActive(false);
             bool cutter = Weapons.Mode == WeaponMode.Cutter;
+            // the suit's own reticles, run by its own HUD code (TowStockHud); the HUD's own marks only where those are missing
             sAim!.localScale = Vector3.one * (cutter ? 0.4f : 1.6f);
             sAimDot!.color = Pdc.AimHit ? TargetRed : cutter ? Amber : TowColor;
-            PlaceMark(sScalpelMark, cutter, TowCutter.Scalpel, eye, view, half, tanV, ScalpelColor);
-            PlaceMark(sSawMark, cutter, TowCutter.Saw, eye, view, half, tanV, SawColor);
+            { var cursorImage = sAim.GetComponent<RawImage>(); if (cursorImage != null) { var cc = cursorImage.color; cc.a = WeaponColor.a; cursorImage.color = cc; } }
+            bool stockCutters = TowStockHud.CuttersReady;
+            PlaceMark(sScalpelMark, cutter && !stockCutters, TowCutter.Scalpel, eye, view, half, tanV, ScalpelColor);
+            PlaceMark(sSawMark, cutter && !stockCutters, TowCutter.Saw, eye, view, half, tanV, SawColor);
+            // the suit's own reticles in their place: the HUD's own cursor not drawn (its range text, a child, stays):
+            // the cutters' HUDs at their beams, the grapple's crosshair at the aim
+            if (cutter ? stockCutters : TowStockHud.GrappleReady)
+            {
+                sAim.localScale = Vector3.one;
+                var cursor = sAim.GetComponent<RawImage>(); if (cursor != null) { var cc = cursor.color; cc.a = 0f; cursor.color = cc; }
+                { var dc = sAimDot.color; dc.a = 0f; sAimDot.color = dc; }
+            }
             if (cutter) { sAimText!.text = ""; return; }
             string text = TowGrapple.Holding ? $"HOLDING {TowGrapple.LoadTonnes:N0} T  |  {TowGrapple.State}" : range;
             if (Time.unscaledTime < TowGrapple.StatusUntil) text = TowGrapple.Status;
@@ -464,8 +481,9 @@ namespace TheExpanse
             mark.gameObject.SetActive(show);
             if (!show) return;
             mark.anchoredPosition = new Vector2(local.x / local.z, local.y / local.z) / tanV * half;
+            float alpha = beam.Firing ? 1f : beam.Hit ? 0.75f : 0.35f;
             var image = mark.GetComponent<RawImage>();
-            if (image != null) { var c = color; c.a = beam.Firing ? 1f : beam.Hit ? 0.75f : 0.35f; image.color = c; }
+            if (image != null) { var c = color; c.a = alpha; image.color = c; }
             mark.localScale = Vector3.one * (beam.Firing ? 1.15f : 1f);
         }
 
@@ -803,17 +821,8 @@ namespace TheExpanse
             sHomeText = Text("HomeDistance", sHome, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -2f),
                              new Vector2(160f, 22f), 16f, TextAlignmentOptions.Top, HomeColor);
             sHomeText.fontStyle = FontStyles.Bold;
-            // towing: the ship to tow, a green box with its distance, over the ship or on the screen's edge
-            var tow = new GameObject("Tow", typeof(RectTransform));
-            tow.transform.SetParent(sReadout, false);
-            sTow = (RectTransform)tow.transform;
-            sTow.anchorMin = sTow.anchorMax = sTow.pivot = new Vector2(0.5f, 0.5f);
-            sTow.sizeDelta = new Vector2(40f, 40f);
-            Marker(sTow, "railsight", 40f, TowColor, Vector2.zero);     // four corner brackets and a dot
-            sTowArrow = Marker(sTow, "arrow", 18f, TowColor, Vector2.zero);
-            sTowText = Text("TowDistance", sTow, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -2f),
-                            new Vector2(200f, 22f), 17f, TextAlignmentOptions.Top, TowColor);
-            sTowText.fontStyle = FontStyles.Bold;
+            // towing: the ship to tow (one marker per loose section, made as needed in ShowTow)
+            sTows.Clear();
             // bottom middle: flip and burn
             sAutoText = Text("Auto", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge),
                              new Vector2(900f, 30f), 18f, TextAlignmentOptions.Bottom, Amber);
@@ -1009,51 +1018,87 @@ namespace TheExpanse
             sHomeText!.text = distance < 1000f ? $"{distance:0} m" : $"{distance / 1000f:0.0} km";
         }
 
-        // Towing: the ship to tow, from the truck's seat (every view): a green box over the ship's middle with the distance
-        // from the truck to the nearest side of the ship's box; on the screen's edge with an arrow when it is out of view.
-        static RectTransform? sTow, sTowArrow;
-        static TextMeshProUGUI? sTowText;
+        // Towing: the ship to tow, from the truck's seat (every view): a green box over each loose section's middle
+        // (TowTruck.Sections: the heaviest by the ship's name, every other big enough piece the name with " (n)") with the
+        // distance from the truck to the nearest side of its box; on the screen's edge with an arrow when out of view. The
+        // section on the grapple beam is marked brighter and larger.
+        sealed class TowMark { internal RectTransform Rect = null!, Arrow = null!; internal TextMeshProUGUI Text = null!; }
+        static readonly List<TowMark> sTows = new List<TowMark>();
         static readonly Color TowColor = new Color(0.35f, 1f, 0.45f, 0.95f);
+        static readonly Color TowHeldColor = new Color(0.8f, 1f, 0.85f, 1f);
+
+        static TowMark NewTowMark()
+        {
+            var tow = new GameObject("Tow", typeof(RectTransform));
+            tow.transform.SetParent(sReadout, false);
+            var rect = (RectTransform)tow.transform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(40f, 40f);
+            Marker(rect, "railsight", 40f, TowColor, Vector2.zero);     // four corner brackets and a dot
+            var mark = new TowMark { Rect = rect, Arrow = Marker(rect, "arrow", 18f, TowColor, Vector2.zero) };
+            mark.Text = Text("TowDistance", rect, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -2f),
+                             new Vector2(420f, 46f), 17f, TextAlignmentOptions.Top, TowColor);
+            mark.Text.fontStyle = FontStyles.Bold;
+            return mark;
+        }
 
         static void ShowTow()
         {
-            if (sTow == null) return;
-            bool show = TowTruck.Piloting && TowTruck.TryTarget(out var box);
+            if (sReadout == null) return;
+            bool show = TowTruck.Piloting && TowTruck.TryTarget(out _);
             var camera = Camera.main;
-            sTow.gameObject.SetActive(show && camera != null);
-            if (!show || camera == null || !Pdc.View(out var eye, out var view)) return;
-            TowTruck.TryTarget(out box);
+            show &= camera != null && Pdc.View(out _, out _);
+            int count = show ? TowTruck.Sections.Count : 0;
+            while (sTows.Count < count) sTows.Add(NewTowMark());
+            for (int i = 0; i < sTows.Count; i++)
+                if (sTows[i].Rect != null && sTows[i].Rect.gameObject.activeSelf != (i < count)) sTows[i].Rect.gameObject.SetActive(i < count);
+            if (count == 0) return;
+            Pdc.View(out var eye, out var view);
             var size = ((RectTransform)sCanvas!.transform).rect.size;
             float half = size.y * 0.5f;
-            var local = Quaternion.Inverse(view) * (box.center - eye);
-            float tanV = Mathf.Tan(FlightCamera.ViewFov(camera) * 0.5f * Mathf.Deg2Rad);
+            float tanV = Mathf.Tan(FlightCamera.ViewFov(camera!) * 0.5f * Mathf.Deg2Rad);
             float hw = size.x * 0.5f - HomeMargin, hh = half - HomeMargin;
-            Vector2 place, direction;
-            bool onScreen = false;
-            if (local.z > 0.01f)
+            string name = TowSpawn.ShipName.Length > 0 ? TowSpawn.ShipName.ToUpperInvariant() : "TOW";
+            var held = TowGrapple.HeldBody;
+            for (int i = 0; i < count; i++)
             {
-                place = new Vector2(local.x / local.z, local.y / local.z) / tanV * half;
-                onScreen = Mathf.Abs(place.x) <= hw && Mathf.Abs(place.y) <= hh;
-                direction = place;
+                var section = TowTruck.Sections[i];
+                var mark = sTows[i];
+                var box = section.Box;
+                var local = Quaternion.Inverse(view) * (box.center - eye);
+                Vector2 place, direction;
+                bool onScreen = false;
+                if (local.z > 0.01f)
+                {
+                    place = new Vector2(local.x / local.z, local.y / local.z) / tanV * half;
+                    onScreen = Mathf.Abs(place.x) <= hw && Mathf.Abs(place.y) <= hh;
+                    direction = place;
+                }
+                else
+                {
+                    place = Vector2.zero;
+                    direction = new Vector2(local.x, local.y);
+                    if (direction.sqrMagnitude < 1e-6f) direction = Vector2.down;
+                }
+                if (!onScreen)
+                {
+                    var d = direction.normalized;
+                    float t = Mathf.Min(Mathf.Abs(d.x) > 1e-4f ? hw / Mathf.Abs(d.x) : float.MaxValue, Mathf.Abs(d.y) > 1e-4f ? hh / Mathf.Abs(d.y) : float.MaxValue);
+                    place = d * t;
+                    mark.Arrow.anchoredPosition = d * 32f;
+                    mark.Arrow.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);
+                }
+                mark.Arrow.gameObject.SetActive(!onScreen);
+                mark.Rect.anchoredPosition = place;
+                bool isHeld = held != null && section.Body == held;
+                mark.Rect.localScale = Vector3.one * (isHeld ? 1.25f : 1f);
+                var color = isHeld ? TowHeldColor : TowColor;
+                foreach (var g in mark.Rect.GetComponentsInChildren<Graphic>(true)) if (g.color != color) g.color = color;
+                float distance = Mathf.Sqrt(box.SqrDistance(FlightModel.ShipPosition));
+                // the ship's own name (as the ship selector shows it), " (n)" for a piece cut off it; its distance under it
+                mark.Text.text = (section.Number > 1 ? $"{name} ({section.Number})" : name) + "\n" +
+                                 (distance < 1000f ? $"{distance:0} m" : $"{distance / 1000f:0.0} km");
             }
-            else
-            {
-                place = Vector2.zero;
-                direction = new Vector2(local.x, local.y);
-                if (direction.sqrMagnitude < 1e-6f) direction = Vector2.down;
-            }
-            if (!onScreen)
-            {
-                var d = direction.normalized;
-                float t = Mathf.Min(Mathf.Abs(d.x) > 1e-4f ? hw / Mathf.Abs(d.x) : float.MaxValue, Mathf.Abs(d.y) > 1e-4f ? hh / Mathf.Abs(d.y) : float.MaxValue);
-                place = d * t;
-                sTowArrow!.anchoredPosition = d * 32f;
-                sTowArrow.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);
-            }
-            sTowArrow!.gameObject.SetActive(!onScreen);
-            sTow.anchoredPosition = place;
-            float distance = Mathf.Sqrt(box.SqrDistance(FlightModel.ShipPosition));
-            sTowText!.text = "TOW " + (distance < 1000f ? $"{distance:0} m" : $"{distance / 1000f:0.0} km");
         }
 
         static RectTransform Bubble(RectTransform parent, Vector2 position)

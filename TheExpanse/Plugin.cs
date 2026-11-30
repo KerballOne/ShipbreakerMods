@@ -172,10 +172,12 @@ namespace TheExpanse
         internal static ConfigEntry<UnityEngine.Vector3> TowingTruckOffset = null!, TowingSeatPoint = null!;
         internal static ConfigEntry<UnityEngine.Vector3> TowingWorkView = null!;
         internal static ConfigEntry<float> TowingWorkPitch = null!;
+        internal static ConfigEntry<UnityEngine.Vector3> TowingGrappleView = null!;
+        internal static ConfigEntry<float> TowingGrapplePitch = null!, TowingLegSpread = null!, TowingLegAft = null!, TowingLegMaxAngle = null!, TowingLegDown = null!, TowingGrapplerSplay = null!, TowingToolInset = null!, TowingGrappleReticleScale = null!;
         internal static ConfigEntry<bool> TowingLights = null!;
-        internal static ConfigEntry<float> TowingHeadlightLumens = null!, TowingFloodLumens = null!, TowingArmSpeed = null!, TowingArmMaxAngle = null!, TowingToolScale = null!, TowingLampScale = null!,
+        internal static ConfigEntry<float> TowingHeadlightLumens = null!, TowingFloodLumens = null!, TowingArmSpeed = null!, TowingArmMaxAngle = null!, TowingToolScale = null!, TowingToolFit = null!, TowingLampScale = null!,
             TowingCutterRange = null!,
-            TowingGrappleRange = null!, TowingGrappleLimit = null!, TowingTruckMass = null!;
+            TowingGrappleRange = null!, TowingGrappleLimit = null!, TowingSectionMin = null!, TowingTruckMass = null!;
 
         const float HauntingSeconds = 0.5f;
         static float sHauntingDue;
@@ -688,21 +690,47 @@ namespace TheExpanse
                 "How fast the truck's arms swing, in degrees a second (ARMS mode: they point at the aim point; out of it they fold back).");
             TowingArmMaxAngle = Config.Bind("Towing", "ArmMaxAngle", 80f,
                 "How far off the truck's nose the arms can point, in degrees.");
+            TowingToolFit = Config.Bind("Towing", "ToolFit", 1f,
+                "Size of the tools on the truck's limbs: the back of each tool (the part sunk into its forearm or leg) is made this " +
+                "many times as thick as the limb's end, so limb and tool read as one. Applies when the truck is built.");
             TowingToolScale = Config.Bind("Towing", "ToolScale", 2.5f,
-                "Size of the laser cutters on the truck's arms against the suit's own (1.5 m long at 1); the grapplers on its legs " +
-                "are twice this. Applies when the truck is built.");
+                "Only when a limb's thickness cannot be measured: size of the laser cutters against the suit's own (1.5 m long at 1); " +
+                "the grapplers are twice this. Applies when the truck is built.");
             TowingLampScale = Config.Bind("Towing", "LampScale", 1f,
                 "Size of the truck's lamp housings (1: the bay's own floodlight, 2.3 m wide). Applies when the truck is built.");
             TowingWorkView = Config.Bind("Towing", "ArmsViewPoint2", new UnityEngine.Vector3(-11.6f, -2.9f, 0.8f),
-                "The truck's third camera view (after outside and nose): where the camera is, in the truck model's own units " +
-                "(x along the truck, nose at -14; y up; z across): low on the nose, between the arms' shoulders.");
+                "The truck's cutter view (the third view; CUTTER mode picks it): where the camera is, in the truck model's own units " +
+                "(x along the truck, nose at -14; y up; z across): low on the nose, between the cutter arms' shoulders.");
             TowingWorkPitch = Config.Bind("Towing", "ArmsViewPitch2", 12f,
                 "How far down the truck's arms view looks, in degrees below straight ahead.");
             TowingCutterRange = Config.Bind("Towing", "CutterRange", 80f, "How far the truck's laser cutters reach, in meters.");
             TowingGrappleRange = Config.Bind("Towing", "GrappleRange", 150f, "How far the truck's grapplers reach, in meters.");
             TowingGrappleLimit = Config.Bind("Towing", "GrappleLimitTonnes", 2000f, "The most the truck's grapplers can hold, in tonnes.");
+            TowingSectionMin = Config.Bind("Towing", "SectionMinTonnes", 5f,
+                "A piece cut off the towed ship gets its own HUD marker (the ship's name with \" (n)\") when it weighs at least this, in tonnes. " +
+                "The heaviest piece is always marked, by the ship's name alone.");
             TowingTruckMass = Config.Bind("Towing", "TruckTonnes", 400f,
                 "The truck's weight against what it tows, in tonnes: a load heavier than the truck drags it about more than it is dragged.");
+            TowingGrappleView = Config.Bind("Towing", "GrapplerViewPoint3", new UnityEngine.Vector3(-10f, -5.4f, 0.2f),
+                "The truck's grappler view (the fourth view; GRAPPLE mode picks it): where the camera is, in the truck model's own " +
+                "units: under the nose, just ahead of and between the legs (which point back, to the tail), so both grapplers show.");
+            TowingGrapplePitch = Config.Bind("Towing", "GrapplerViewPitch2", 10f,
+                "How far down the truck's grappler view looks, in degrees below straight back.");
+            TowingLegSpread = Config.Bind("Towing", "LegSpread", 2f,
+                "How much wider apart the truck's legs are set than modelled, each, in the truck model's units (1 = 2 m). Applies when the truck is built.");
+            TowingLegAft = Config.Bind("Towing", "LegAft", 2.5f,
+                "How much further aft (toward the tail) the truck's legs are set than modelled, in the truck model's units. Applies when the truck is built.");
+            TowingGrappleReticleScale = Config.Bind("Towing", "GrappleReticleScale", 1.3f,
+                "How much larger the suit's grapple crosshair is drawn while working the truck's grapplers (1: as the suit's).");
+            TowingToolInset = Config.Bind("Towing", "ToolInset", 0.25f,
+                "How far the laser cutters are sunk into the ends of the truck's forearms, as a share of their length (0 to 1), " +
+                "so the arms run into the tools. Applies when the truck is built.");
+            TowingGrapplerSplay = Config.Bind("Towing", "GrapplerSplay", 12f,
+                "How far the grapplers on the truck's legs are turned outward, in degrees, so they stay clear of each other. Applies when the truck is built.");
+            TowingLegDown = Config.Bind("Towing", "LegDownAngle", 20f,
+                "How far down from level the truck's legs point back when holding nothing, in degrees; they are never pulled higher.");
+            TowingLegMaxAngle = Config.Bind("Towing", "LegMaxAngle", 35f,
+                "How far the truck's legs may swing toward what they hold, in degrees from pointing straight back; never up into the hull.");
             TowingSitDistance = Config.Bind("Towing", "SitDistance2", 8f,
                 "How close to the truck's seat you have to be for SIT AT THE CONTROLS, in meters (the truck is big; ships use [Flight] SitDistance).");
             TowingLog = Config.Bind("Towing", "Log", true,
@@ -807,7 +835,7 @@ namespace TheExpanse
         private void OnDestroy() => _watcher?.Dispose();
 
         // Settings that are no longer used are dropped from the settings file (BepInEx keeps unknown lines otherwise).
-        static readonly string[] sRetired = { "Towing/ShipGapMeters", "Towing/Side", "Towing/ArmsViewPoint", "Towing/ArmsViewPitch", "Towing/ScalpelSeconds", "Towing/SawSeconds", "Towing/SawRadius", "Towing/SeatPoint","Towing/SeatPoint2", "Towing/SeatPoint3","Towing/SeatOutMeters", "Towing/SitDistance", "Reactor/PulseSound", "Reactor/HapticDelay", "Reactor/HapticSeconds", "Reactor/BurnsParts", "Reactor/Damage",
+        static readonly string[] sRetired = { "Towing/GrapplerViewPoint2", "Towing/GrapplerViewPoint", "Towing/GrapplerViewPitch", "Towing/ShipGapMeters", "Towing/Side", "Towing/ArmsViewPoint", "Towing/ArmsViewPitch", "Towing/ScalpelSeconds", "Towing/SawSeconds", "Towing/SawRadius", "Towing/SeatPoint","Towing/SeatPoint2", "Towing/SeatPoint3","Towing/SeatOutMeters", "Towing/SitDistance", "Reactor/PulseSound", "Reactor/HapticDelay", "Reactor/HapticSeconds", "Reactor/BurnsParts", "Reactor/Damage",
                                               "Reactor/SafeWindow", "Reactor/MinSafeSeconds", "Reactor/HandleTiming", "Reactor/PulsesPerLight", "Reactor/BurnInterval", "Reactor/EscalateMaxSeconds", "Reactor/EscalateMinSeconds", "Reactor/ResonanceHint", "Debug/FxGalleryKey", "Debug/FxGalleryBackKey", "Weapons/RailGunBeamScale", "Weapons/RailGunBlastScale", "Weapons/RailGunMuzzleBlast", "Weapons/RailGunBeamSize", "Weapons/TorpedoHatchHinge", "Stations/RailDamage", "Stations/LootValues", "Stations/ScannerGlow", "Stations/ScannerGlowRange", "Enemies/HeatPerRound", "Enemies/Turrets", "Enemies/Range", "Enemies/StationTurrets", "Enemies/PolarisTurrets", "Enemies/ShipTurrets", "Enemies/MinShipSize", "Enemies/TorpedoDelay", "Enemies/Size", "Enemies/TurnRate", "Enemies/Scatter", "Enemies/FireRate", "Enemies/DamagePerRound", "Enemies/SafeZone", "Enemies/SafeRadius", "Enemies/BurstAfterHit", "Weapons - Enemy/Range", "Weapons - Enemy/FireRange", "Weapons - Enemy/Scatter", "Weapons - Enemy/ScatterMeters" };
         private void RemoveRetiredSettings()
         {
