@@ -2,6 +2,14 @@ Changelog for the TheExpanse page on NexusMods. One block per version: the first
 enter, the lines under it are the changelog lines.
 
 
+0.8.3
+Every flight input can be changed in Options > Controls > FLIGHT, a category laid out like the game's own: key, second key and controller button, with the game's button pictures, Save, Discard and Reset to Defaults.
+Roll and brake default to the suit's: Q and E / the stick clicks; both together brake. The bumpers no longer roll by default (set them in FLIGHT if you prefer them).
+The [Flight] FlipKey setting is gone: flip and burn is a row in FLIGHT.
+Attitude hold shows as a lock beside the turn rate instead of HOLD / FREE.
+A piece pulled off the ship and pushed away no longer follows the ship when you sit down.
+The MagBoots mod's HUD is hidden while you are seated.
+
 0.8.2
 Weapon sounds from the game's own recordings, heard through the hull: PDC motors, bursts and a dry click when empty; the torpedo tube cycling; the rail gun's warm-up, shot, wind-down, reload and ready tick.
 A torpedo's blast is silent: the game's explosion sound, warning beeps and Control's announcement are held back, as it is far off in vacuum.

@@ -65,16 +65,18 @@ Each injector pushes on the core from its side. With all eight connected the pus
 
 Sit in any command chair on the ship (near it, press Interact) and you are at the controls; Interact again gets you up. The view goes outside the ship.
 
-**Controls** (keyboard and mouse / controller):
+**Controls** (keyboard and mouse / controller; the defaults, all of them can be changed in **Options > Controls > FLIGHT**):
 
 - **Side thrusters:** W A S D, Space up, C or Shift down / left stick, A up, B down.
-- **Turn:** move the mouse / right stick. **Roll:** Q and E / bumpers (or the stick clicks).
+- **Turn:** move the mouse / right stick. **Roll:** Q and E / the stick clicks (L3, R3), as on the suit.
 - **Main drive:** mouse wheel / right and left triggers. **Z** full throttle, **X** (D-pad down) cut.
-- **Brake** (thrusters against the drift): Left Ctrl, or Q and E together / both stick clicks.
+- **Brake** (thrusters against the drift): Left Ctrl, or Q and E together / both stick clicks together, as on the suit.
 - **Hold attitude** (thrusters stop any spin you did not ask for): T / D-pad up, on by default.
-- **Flip and burn:** G / D-pad left (`[Flight] FlipKey`). The ship turns tail-first, burns down to a crawl and stops on its thrusters. Press again, or touch the throttle, to cancel.
+- **Flip and burn:** G / D-pad left. The ship turns tail-first, burns down to a crawl and stops on its thrusters. Press again, or touch the throttle, to cancel.
 - **Weapon wheel:** hold R / Y, point at a slice, let go (as the suit's tool wheel), or press 1-4: HELM, PDC, TORP, RAIL.
 - **Views:** V / D-pad right: outside, nose, seat. Outside, hold the right mouse button / View button to orbit and zoom. The nose view opens zoomed in 2x; hold the right mouse button + wheel / View + triggers to zoom it (up to 8x).
+
+**Changing the controls.** Every flight input has a row in **Options > Controls > FLIGHT**, next to the game's own categories, laid out like them: a key, a second key and a controller button, with the game's key and button pictures. Select a slot and hold the new key or button for a second; a short press of Esc (B) cancels, Backspace or Delete clears the slot. As on the suit, the brake has a second row (Simultaneous Button Only): with something in it, that input and the brake's own in the same column brake only when held together. Changes are kept with the screen's Save, dropped with Discard, and Reset to Defaults puts the flight inputs back too.
 
 **Weapons** (pick them on the weapon wheel; they fire with the left mouse button / RT; holding the right mouse button / View to look around never fires):
 
@@ -121,7 +123,7 @@ The stations are back at the next level load. Tunable in **[Stations]**.
 
 A red line on the HUD says what is out. So fly first and salvage after: shutting the reactor down ends the main drive.
 
-**The HUD** shows the drive and thruster gauges, the speed, a prograde / retrograde bubble, the turn rate, the acceleration in m/s² and g, and the flip and burn's progress. In the outside views a thin hexagon marks the work bay, with its distance; off screen it sits on the edge with an arrow.
+**The HUD** shows the drive and thruster gauges, the speed, a prograde / retrograde bubble, the turn rate (with a lock beside it while attitude hold is on), the acceleration in m/s² and g, and the flip and burn's progress. In the outside views a thin hexagon marks the work bay, with its distance; off screen it sits on the edge with an arrow.
 
 **The drive plume** burns out of the engine bell with the throttle: a white-hot core with shock diamonds inside a blue sheath that fans out and tapers to a point at full throttle.
 
@@ -131,7 +133,8 @@ A red line on the HUD says what is out. So fly first and salvage after: shutting
 - **Deck boots.** Under the pull your boots lock onto the decks by themselves: walk with the move keys, run with Shift (L3) to toggle, crouch with thrust down. Space (A) jumps: the boots let go for a moment, holding it lifts you a little, and they lock on again as you come down. Your suit's thrusters stay off meanwhile.
 - **Your suit's HUD** shows, top left, the distance to the Hab, the ship's speed and its acceleration.
 - **Far out** (past 30 km from the bay) the ship parks 30 km out, in the direction it has flown, where positions are still precise; nothing looks different and it catches up when you sit down.
-- If the MagBoots mod is installed, it is paused while the drive pulls aboard.
+- **Pieces you pull off and push away** stay behind: when you sit down, loose things that drifted clear of the hull no longer jump with the ship.
+- If the MagBoots mod is installed, it is paused while the drive pulls aboard and while you are seated (its HUD hidden).
 
 **Setup mode: fly other ships.** Turn on **Setup Mode** (FLIGHT rows of the EXPANSE options tab), then place demo charges as markers (they don't go off, and stick anywhere on the ship):
 
@@ -211,6 +214,9 @@ Saving the file while the game is running applies the change within a second.
 - **OutsideViewFog** (false): the game's fog in the outside and nose views; through the bay it darkens the whole view.
 - **FreeJacks** (true), **LightJackMass** (20): the bay's light jacks are let go, with this weight in tonnes, when the ship first moves. The Master Jack (the Hab) always stays put.
 - **RequireWorkingShip** (true): the ship flies only with what it had when it spawned: no power, nothing works; reactor out, no main drive; each lost thruster, drive mount or RCS block takes its share. Off: every ship flies whatever its state.
+
+**[Flight Controls]**
+- One line per flight input, set in **Options > Controls > FLIGHT**: `key, second key, controller`, with the game's input names (`LeftControl`, `Q`, `LeftStickButton`, `DPadLeft`, `None`...). By hand, `|` between inputs makes alternatives and `+` makes inputs held together.
 
 **[Weapons]** (the main ones; the rest are explained in the settings file)
 - **PdcWarnSeconds** (4), **PdcOverheatSeconds** (6), **PdcOverheatCooldown** (6), **PdcCooldown** (2): a PDC's square flashes after this long firing without a break, it overheats at this long (0 = never) and is out this long; stopped while flashing, it cools this long.
