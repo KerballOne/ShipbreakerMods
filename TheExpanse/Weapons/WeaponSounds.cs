@@ -128,7 +128,7 @@ namespace TheExpanse
             sRumble = config.Bind("Sounds", "Rumble", true,
                 "A controller rumble while seated: with the throttle open (stronger with more throttle) and while the PDCs fire. " +
                 "Follows the game's own vibration setting.");
-            sThrottleRumble = config.Bind("Sounds", "ThrottleRumble", 0.3f,
+            sThrottleRumble = config.Bind("Sounds", "ThrottleRumble", 0.05f,
                 new ConfigDescription("With Rumble: how strong at full throttle.", new AcceptableValueRange<float>(0f, 1f)));
             sPdcRumble = config.Bind("Sounds", "PdcRumble", 0.5f,
                 new ConfigDescription("With Rumble: how strong while the PDCs fire.", new AcceptableValueRange<float>(0f, 1f)));
