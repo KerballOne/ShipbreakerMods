@@ -62,7 +62,7 @@ namespace TheExpanse
         const float AnchorSize = 600f;                                     // m across: pieces this big don't move
         static readonly Dictionary<Collider, Piece> sPieces = new Dictionary<Collider, Piece>();
         static readonly List<Piece> sDrifting = new List<Piece>();
-        static bool sSetUp;
+        static bool sSetUp, sWarnedMissing;
         static float sNextLook;
         static GameObject? sExplosionPrefab;
         static bool sExplosionLoading;
@@ -72,7 +72,7 @@ namespace TheExpanse
         {
             sPieces.Clear();
             sDrifting.Clear();
-            sSetUp = false;
+            sSetUp = sWarnedMissing = false;
             sNextLook = 0f;
             sDone.Clear();
             sFirstLook = -1f;
@@ -109,6 +109,14 @@ namespace TheExpanse
         static readonly HashSet<Transform> sDone = new HashSet<Transform>();
         static float sFirstLook = -1f;
         const int Expected = 4;
+
+        static float Longest(Bounds b) => Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
+
+        static bool OnPath(Transform ship)
+        {
+            for (var t = ship; t != null; t = t.parent) if (t.name == "LoneSequenceShips") return true;
+            return false;
+        }
 
         static void Kinematic(Transform t)
         {
@@ -200,6 +208,31 @@ namespace TheExpanse
             Plugin.Log.LogInfo("[Stations] scene survey (roots with visible meshes, nearest first):\n" + string.Join("\n", text));
         }
 
+        // The game's Polaris visits (PolarisBehaviour, internal): every few shifts (a random count from its shift range,
+        // kept in the profile), a random delay into the shift, on one of its animation clips picked at random.
+        static void LogPolaris(Transform root)
+        {
+            try
+            {
+                var type = HarmonyLib.AccessTools.TypeByName("BBI.Unity.Game.PolarisBehaviour");
+                if (type == null) { Plugin.Log.LogInfo("[Stations] Polaris: no PolarisBehaviour type."); return; }
+                var behaviour = Object.FindObjectOfType(type) as Component;
+                if (behaviour == null) { Plugin.Log.LogInfo("[Stations] Polaris: no PolarisBehaviour in the scene."); return; }
+                object? Get(string field) => HarmonyLib.AccessTools.Field(type, field)?.GetValue(behaviour);
+                var animator = Get("m_PolarisAnimController") as Animator;
+                var clips = new List<string>();
+                if (animator != null && animator.runtimeAnimatorController != null)
+                    foreach (var clip in animator.runtimeAnimatorController.animationClips) clips.Add($"'{clip.name}' {clip.length:0} s");
+                int shifts = -99;
+                try { shifts = PlayerProfileService.Instance.Profile.ShiftsUntilPolaris; } catch { }
+                Plugin.Log.LogInfo($"[Stations] Polaris: on '{behaviour.name}' (the target '{root.name}'{(behaviour.transform.IsChildOf(root) || root.IsChildOf(behaviour.transform) ? ", same tree" : "")}), " +
+                                   $"visits every {Get("m_ShiftDelayRange")} shifts (random; {shifts} to go), {Get("m_AnimationDelayRange")} s into the shift (random), " +
+                                   $"will visit this shift: {Get("mPolarisWillVisit")}, delay left {Get("mDelay"):0} s, allowed {Get("mOverrideEnablePolaris")}; " +
+                                   $"animator on '{(animator != null ? animator.name : "-")}', clips {string.Join(", ", clips)}.");
+            }
+            catch (System.Exception ex) { Plugin.Log.LogWarning("[Stations] Polaris: " + ex.Message); }
+        }
+
         static void SetUp()
         {
             if (sFirstLook < 0f) sFirstLook = Time.unscaledTime;
@@ -217,6 +250,8 @@ namespace TheExpanse
             var extras = ExtraTargets(roots);
             foreach (var (t, name) in extras) targets.Add((t, t, name));
             int expected = Expected + Plugin.StationExtraTargets.Value.Split(',').Length;
+            var boxes = new Dictionary<Transform, Bounds>();
+            var skins = new Dictionary<Transform, List<Collider>>();
             foreach (var (root, station, name) in targets)
             {
                 if (sDone.Contains(station)) continue;
@@ -225,10 +260,17 @@ namespace TheExpanse
                 var kind = root == station ? (name.Contains("Polaris") ? TargetKind.Carrier : TargetKind.Mover) : TargetKind.Station;
                 // a moving target's colliders ride one kinematic body (moved as one, not re-inserted as static ones):
                 // the Polaris as a whole, each village ship on its own
+                // the Polaris: the ship itself is the animated node under the event's root (PRF_Polaris, moved by its
+                // Animator); the root stays put, with other things under it (cargo crates by the bay). The ship is what
+                // flies, carries its pieces and turrets, and has the turrets' box
+                Transform? mover = null;
                 if (kind == TargetKind.Carrier)
                 {
-                    Kinematic(root);
-                    sCarriers[root] = (root.position, Vector3.zero);
+                    var animator = root.GetComponentInChildren<Animator>(true);
+                    mover = animator != null ? animator.transform : root;
+                    Kinematic(mover);
+                    sCarriers[mover] = (mover.position, Vector3.zero);
+                    LogPolaris(root);
                 }
                 // the whole station: the bay with its barge, jacks and crates, and the stripped ship beside it
                 // (Narrative_MackerelShelledOut_PREFAB); or the whole of an extra target
@@ -259,7 +301,8 @@ namespace TheExpanse
                     float size = renderer.bounds.size.magnitude;
                     float health = Mathf.Max(1f, Plugin.StationHealth.Value) * Mathf.Clamp(size / 50f, 0.3f, 6f);
                     var piece = new Piece { T = go.transform, Station = station, Renderer = renderer, Health = health, Max = health, Size = size, Batched = renderer.isPartOfStaticBatch, Kind = kind };
-                    if (kind == TargetKind.Carrier) { piece.Carrier = root; piece.Anchored = true; }      // only the area hit breaks out
+                    bool onShip = kind == TargetKind.Carrier && mover != null && go.transform.IsChildOf(mover);
+                    if (onShip) { piece.Carrier = mover; piece.Anchored = true; }      // only the area hit breaks out
                     if (kind == TargetKind.Mover)
                     {
                         piece.Ship = ShipNode(go.transform, root);
@@ -268,15 +311,44 @@ namespace TheExpanse
                     sPieces[collider] = piece;
                     pieces++;
                     if (renderer.isPartOfStaticBatch) batched++;
+                    // its drawn box, for the enemy turrets around it (the whole target, or each village ship)
+                    if (renderer.gameObject.activeInHierarchy && (kind != TargetKind.Carrier || onShip))
+                    {
+                        var owner = kind == TargetKind.Mover && piece.Ship != null ? piece.Ship : onShip ? mover! : station;
+                        if (boxes.TryGetValue(owner, out var b)) { b.Encapsulate(renderer.bounds); boxes[owner] = b; }
+                        else boxes[owner] = renderer.bounds;
+                        if (!skins.TryGetValue(owner, out var skin)) skins[owner] = skin = new List<Collider>();
+                        skin.Add(collider);
+                    }
                 }
+                // the enemy turrets floating around it
+                int turrets = kind == TargetKind.Station ? Plugin.EnemyStationTurrets.Value
+                            : kind == TargetKind.Carrier ? Plugin.EnemyPolarisTurrets.Value : Plugin.EnemyShipTurrets.Value;
+                // village ships: the big background ones only, not the small ones flying paths (under LoneSequenceShips)
+                foreach (var pair in boxes)
+                {
+                    string skip = kind != TargetKind.Mover ? ""
+                                : OnPath(pair.Key) ? "flies a path"
+                                : Longest(pair.Value) < Plugin.EnemyMinShipSize.Value ? $"under {Plugin.EnemyMinShipSize.Value:0} m" : "";
+                    if (skip.Length == 0) { EnemyTurrets.SpawnAround(pair.Key, pair.Value, turrets, name, kind == TargetKind.Station, skins.TryGetValue(pair.Key, out var hull) ? hull : null); continue; }
+                    var s = pair.Value.size;
+                    Plugin.Log.LogInfo($"[Enemies] no turrets for '{pair.Key.name}': its box {s.x:0} x {s.y:0} x {s.z:0} m, {skip}.");
+                }
+                boxes.Clear();
+                skins.Clear();
             }
             if (names.Count > 0)
                 Plugin.Log.LogInfo($"[Stations] {string.Join(", ", names)} made destructible ({sDone.Count} of {expected} now): {pieces} piece(s), " +
                                    $"{shaped} with their real shape, {pieces - shaped} with a box" +
                                    (batched > 0 ? $", {batched} statically batched (those can only vanish, not drift)" : "") + ".");
-            if (sDone.Count >= expected || Time.unscaledTime - sFirstLook > 120f)
+            // all found: done looking. Else looked for on (every 5 s, a cheap pass over the scene roots): a long load
+            // (4 minutes with a big ship) brings the bay's station and the village in late; what is still missing
+            // after 2 minutes is named once
+            if (sDone.Count >= expected) sSetUp = true;
+            else if (!sWarnedMissing && Time.unscaledTime - sFirstLook > 120f)
             {
-                sSetUp = true;
+                sWarnedMissing = true;
+                Plugin.Log.LogWarning($"[Stations] {sDone.Count} of {expected} targets after 2 minutes; still looking.");
                 if (sMissing.Count > 0)
                 {
                     // what is there instead: the scene roots, to name the target by
@@ -302,6 +374,7 @@ namespace TheExpanse
         // A hit on a collider; true when it is a station piece (the caller then knows it hit a station).
         internal static bool Hit(Collider? c, float damage, Vector3 point, Vector3 dir)
         {
+            if (EnemyTurrets.Hit(c, point, dir)) return true;          // an enemy turret: one hit destroys it
             if (c == null || !sPieces.TryGetValue(c, out var piece)) return false;
             Damage(piece, damage, point, dir);
             return true;
@@ -310,6 +383,7 @@ namespace TheExpanse
         // The rail gun's slug: every station piece on its line breaks at once; true when it was a station piece.
         internal static bool Pierce(Collider? c, Vector3 point, Vector3 dir)
         {
+            if (EnemyTurrets.Hit(c, point, dir)) return true;
             if (c == null || !sPieces.TryGetValue(c, out var piece)) return false;
             StopShip(piece);
             if (!piece.Broken && piece.T != null) Break(piece, point, dir);
@@ -319,6 +393,7 @@ namespace TheExpanse
         // A blast: every piece whose drawn box is within the radius takes the damage.
         internal static void Blast(Vector3 at, float radius, float damage)
         {
+            EnemyTurrets.Blast(at, radius);
             var hit = new List<Piece>();
             foreach (var p in sPieces.Values)
                 if (!p.Broken && p.Renderer != null && (p.Renderer.bounds.ClosestPoint(at) - at).sqrMagnitude <= radius * radius) hit.Add(p);
@@ -604,7 +679,7 @@ namespace TheExpanse
 
         // ---- the explosion -----------------------------------------------------------------------------------------
 
-        static void Boom(Vector3 at, float scale)
+        internal static void Boom(Vector3 at, float scale)
         {
             if (sExplosionPrefab != null) { Spawn(at, scale); return; }
             sPendingBooms.Add((at, scale));

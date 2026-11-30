@@ -127,11 +127,11 @@ namespace TheExpanse
         internal static ConfigEntry<float> FlightStandHeight = null!;
         internal static ConfigEntry<bool> FlightOutsideFog = null!;
         internal static ConfigEntry<bool> FlightSetupMode = null!;
-        internal static ConfigEntry<KeyboardShortcut> SetupRcsKey = null!, SetupDriveKey = null!, SetupSeatKey = null!, SetupRemoveKey = null!;
+        internal static ConfigEntry<KeyboardShortcut> SetupRcsKey = null!, SetupDriveKey = null!, SetupSeatKey = null!, SetupRemoveKey = null!, SetupPdcKey = null!;
         internal static ConfigEntry<float> FlightParkingSphere = null!;
         internal static ConfigEntry<float> FlightMasterJackMass = null!;
         internal static ConfigEntry<float> FlightLightJackMass = null!;
-        internal static ConfigEntry<bool> WeaponsEnabled = null!;
+        internal static ConfigEntry<bool> WeaponsEnabled = null!, WeaponsPdcAimAssist = null!;
         internal static ConfigEntry<float> WeaponsAimSpeed = null!, WeaponsPdcSlewRate = null!, WeaponsPdcRange = null!;
         internal static ConfigEntry<float> WeaponsPdcRate = null!, WeaponsPdcMuzzleSpeed = null!, WeaponsPdcHeatPerRound = null!;
         internal static ConfigEntry<float> WeaponsPdcOverheatSeconds = null!, WeaponsPdcWarnSeconds = null!, WeaponsPdcCooldown = null!, WeaponsPdcOverheatCooldown = null!;
@@ -150,6 +150,11 @@ namespace TheExpanse
         internal static ConfigEntry<float> StationLootChance = null!, StationCarveSize = null!;
         internal static ConfigEntry<bool> StationLootCopies = null!, StationScannerMarkers = null!;
         internal static ConfigEntry<string> StationExtraTargets = null!;
+        internal static ConfigEntry<bool> EnemiesEnabled = null!;
+        internal static ConfigEntry<float> EnemyRange = null!, EnemyCloseRange = null!, EnemyThreatSeconds = null!, EnemyBurstSeconds = null!, EnemyHoldSeconds = null!, EnemySize = null!, EnemyTurnRate = null!, EnemyScatter = null!, EnemyScatterMax = null!, EnemyScatterSpeed = null!, EnemyPlayerDamage = null!, EnemyFireRate = null!, EnemyDamagePerRound = null!, EnemyBurstAfterHit = null!, EnemySafeRadius = null!;
+        internal static ConfigEntry<bool> EnemySafeZone = null!, EnemyPlayerDamageOn = null!;
+        internal static ConfigEntry<int> EnemyStationTurrets = null!, EnemyPolarisTurrets = null!, EnemyShipTurrets = null!;
+        internal static ConfigEntry<float> EnemyMinShipSize = null!, EnemyTorpedoDelay = null!, EnemyShipLag = null!, EnemyTorpedoLag = null!;
         internal static ConfigEntry<string> WeaponsTorpedoHatchPin = null!;
         internal static ConfigEntry<bool> SpaceLimits = null!;
         internal static ConfigEntry<float> SpaceWorkAreaMultiplier = null!;
@@ -467,8 +472,10 @@ namespace TheExpanse
                 "Setup mode: the placed demo charge marks the drive's face (where the plume leaves, and how wide).");
             SetupSeatKey = Config.Bind("Flight", "SetupSeatKey", new KeyboardShortcut(UnityEngine.KeyCode.Alpha3, UnityEngine.KeyCode.LeftAlt),
                 "Setup mode: a flight seat where you stand, facing the way you face.");
+            SetupPdcKey = Config.Bind("Flight", "SetupPdcKey", new KeyboardShortcut(UnityEngine.KeyCode.Alpha4, UnityEngine.KeyCode.LeftAlt),
+                "Setup mode: every placed demo charge becomes a PDC turret (ships without PDCs of their own; 10,000 rounds shared, power needed).");
             SetupRemoveKey = Config.Bind("Flight", "SetupRemoveKey", new KeyboardShortcut(UnityEngine.KeyCode.Backspace, UnityEngine.KeyCode.LeftAlt),
-                "Setup mode: removes the RCS block or seat you aim at.");
+                "Setup mode: removes the RCS block, PDC turret or seat you aim at.");
             FlightFreeJacks = Config.Bind("Flight", "FreeJacks", true,
                 "When the ship first moves under its own power, let go of the bay's light jacks: they get a weight and are shoved out of " +
                 "the way by the hull instead of being passed through. They stay where they drift until the next level load. " +
@@ -525,6 +532,35 @@ namespace TheExpanse
                 "Rail gun: which of the blast's own axes (x, y or z; -x etc. to flip) is turned onto the nose, so its ring stands square to the shot.");
             WeaponsRailGunBlastSize = Config.Bind("Weapons", "RailGunBlastSize", 0.005f,
                 "Rail gun: the size of the blast at the muzzle (the rail gate's own flash, which goes off first), as a share of the gate's.");
+            EnemiesEnabled = Config.Bind("Weapons - Enemy", "Turrets", true,
+                "Small enemy PDC turrets float around the salvage stations and the Polaris. One hit destroys one (it may spill loot). They fire at your ship and your torpedoes in flight.");
+            EnemyRange = Config.Bind("Weapons - Enemy", "TrackingRange", 1800f,
+                "How far the enemy turrets see, in meters: within it they turn to follow your ship (or a torpedo), but fire only on a threat (CloseRange, ThreatSeconds).");
+            EnemyCloseRange = Config.Bind("Weapons - Enemy", "CloseRange", 300f,
+                "Threat detection: anything tracked this close (meters) is a threat and fired on, however slowly it comes.");
+            EnemyThreatSeconds = Config.Bind("Weapons - Enemy", "ThreatSeconds", 10f,
+                "Threat detection: farther out, a target is fired on when it would reach the turret within this many seconds at the speed it closes on it (a ship coming at 50 m/s from 500 m; a torpedo as soon as it is seen). 0 = CloseRange only.");
+            EnemyBurstSeconds = Config.Bind("Weapons - Enemy", "BurstSeconds", 4f, "Overheat protection: an enemy turret fires bursts this many seconds long...");
+            EnemyHoldSeconds = Config.Bind("Weapons - Enemy", "HoldSeconds", 3f, "...then holds its fire this many seconds to cool down.");
+            EnemyStationTurrets = Config.Bind("Weapons - Enemy", "StationTurrets", 3, "Turrets around each salvage station.");
+            EnemyPolarisTurrets = Config.Bind("Weapons - Enemy", "PolarisTurrets", 6, "Turrets around the Polaris (they fly with it).");
+            EnemyShipTurrets = Config.Bind("Weapons - Enemy", "ShipTurrets", 1, "Turrets with each of the village's big background ships (BGShip_*; not the small ones flying paths).");
+            EnemyMinShipSize = Config.Bind("Weapons - Enemy", "MinShipSize", 40f, "A village ship gets turrets only if it is at least this long, in meters (its drawn box's longest side).");
+            EnemyTorpedoDelay = Config.Bind("Weapons - Enemy", "TorpedoDelay", 7f, "Seconds after launch before the enemy turrets pick up a torpedo (it is clear of your ship before they can shoot it down).");
+            EnemyShipLag = Config.Bind("Weapons - Enemy", "ShipTrackingLag", 0.7f, "How far behind your ship an enemy turret's aim lags, in seconds (poor tracking: it aims where you were). 0 = no lag.");
+            EnemyTorpedoLag = Config.Bind("Weapons - Enemy", "TorpedoTrackingLag", 0f, "How far behind a torpedo an enemy turret's aim lags, in seconds (they lead torpedoes too).");
+            EnemySize = Config.Bind("Weapons - Enemy", "Size", 3f, "An enemy turret's width, in meters.");
+            EnemyTurnRate = Config.Bind("Weapons - Enemy", "TurnRate", 25f, "How fast an enemy turret turns and raises its gun, in degrees per second (poor tracking).");
+            EnemyScatter = Config.Bind("Weapons - Enemy", "ScatterMin", 1f, "How far off each enemy round may fly, in degrees, at a target holding its bearing (coming straight in, or still): a tight group, tighter in meters the closer it is.");
+            EnemyScatterMax = Config.Bind("Weapons - Enemy", "ScatterMax", 10f, "...widening to this many degrees on a target crossing the line of fire at ScatterSpeed or faster.");
+            EnemyScatterSpeed = Config.Bind("Weapons - Enemy", "ScatterSpeed", 40f, "The speed across the turret's line of fire, in m/s, at which the spread reaches ScatterMax.");
+            EnemyPlayerDamageOn = Config.Bind("Weapons - Enemy", "PlayerDamage", true, "Enemy turrets also fire at you in your suit (out of the seat; not in the safe zone). Their rounds hurt you through the game's own health, so you can die.");
+            EnemyPlayerDamage = Config.Bind("Weapons - Enemy", "PlayerDamagePerRound", 4f, "With PlayerDamage on: how much of your full health each enemy round in you takes, in percent.");
+            EnemyFireRate = Config.Bind("Weapons - Enemy", "FireRate", 10f, "Rounds a second from each enemy turret. Every round is a red tracer.");
+            EnemyDamagePerRound = Config.Bind("Weapons - Enemy", "DamagePerRound", 25f, "Heat damage each enemy round does to a part of your ship it hits (the game's own heat damage, as from fire).");
+            EnemySafeZone = Config.Bind("Weapons - Enemy", "SafeZone", true, "Within SafeRadius of the work bay the enemy turrets hold their fire.");
+            EnemySafeRadius = Config.Bind("Weapons - Enemy", "SafeRadius", 250f, "The safe bubble around the work bay, in meters (with SafeZone on).");
+            EnemyBurstAfterHit = Config.Bind("Weapons - Enemy", "BurstAfterHit", 120f, "Enemy ammunition is unlimited. A turret that has hit your ship keeps firing at it this many seconds more, then fires only at your torpedoes (short, like 5, for testing).");
             StationDamageEnabled = Config.Bind("Stations", "Destructible", true,
                 "The nearby salvage stations (the small 3D bays around the work bay) can be shot apart: pieces break off and drift. Back at the next level load.");
             StationHealth = Config.Bind("Stations", "Health", 200f,
@@ -573,6 +609,8 @@ namespace TheExpanse
                 "Torpedoes without explosive settings of their own: heat damage to each part within the blast.");
             WeaponsPdcRange = Config.Bind("Weapons", "PdcRange", 2000f,
                 "How far the PDCs reach, in meters: the aim point is the first thing the cursor's line meets within it, else a point this far out.");
+            WeaponsPdcAimAssist = Config.Bind("Weapons", "PdcAimAssist", true,
+                "PDC aim assist: an enemy turret inside the PDC reticle (and in range, not behind anything) is targeted, so the reticle's dot turns red sooner and the PDCs fire at it.");
             FlightLightJackMass = Config.Bind("Flight", "LightJackMass", 20f,
                 "With FreeJacks on: each light jack's weight, in tonnes.");
 
@@ -699,7 +737,7 @@ namespace TheExpanse
 
         // Settings that are no longer used are dropped from the settings file (BepInEx keeps unknown lines otherwise).
         static readonly string[] sRetired = { "Reactor/PulseSound", "Reactor/HapticDelay", "Reactor/HapticSeconds", "Reactor/BurnsParts", "Reactor/Damage",
-                                              "Reactor/SafeWindow", "Reactor/MinSafeSeconds", "Reactor/HandleTiming", "Reactor/PulsesPerLight", "Reactor/BurnInterval", "Reactor/EscalateMaxSeconds", "Reactor/EscalateMinSeconds", "Reactor/ResonanceHint", "Debug/FxGalleryKey", "Debug/FxGalleryBackKey", "Weapons/RailGunBeamScale", "Weapons/RailGunBlastScale", "Weapons/RailGunMuzzleBlast", "Weapons/RailGunBeamSize", "Weapons/TorpedoHatchHinge", "Stations/RailDamage", "Stations/LootValues", "Stations/ScannerGlow", "Stations/ScannerGlowRange" };
+                                              "Reactor/SafeWindow", "Reactor/MinSafeSeconds", "Reactor/HandleTiming", "Reactor/PulsesPerLight", "Reactor/BurnInterval", "Reactor/EscalateMaxSeconds", "Reactor/EscalateMinSeconds", "Reactor/ResonanceHint", "Debug/FxGalleryKey", "Debug/FxGalleryBackKey", "Weapons/RailGunBeamScale", "Weapons/RailGunBlastScale", "Weapons/RailGunMuzzleBlast", "Weapons/RailGunBeamSize", "Weapons/TorpedoHatchHinge", "Stations/RailDamage", "Stations/LootValues", "Stations/ScannerGlow", "Stations/ScannerGlowRange", "Enemies/HeatPerRound", "Enemies/Turrets", "Enemies/Range", "Enemies/StationTurrets", "Enemies/PolarisTurrets", "Enemies/ShipTurrets", "Enemies/MinShipSize", "Enemies/TorpedoDelay", "Enemies/Size", "Enemies/TurnRate", "Enemies/Scatter", "Enemies/FireRate", "Enemies/DamagePerRound", "Enemies/SafeZone", "Enemies/SafeRadius", "Enemies/BurstAfterHit", "Weapons - Enemy/Range", "Weapons - Enemy/FireRange", "Weapons - Enemy/Scatter", "Weapons - Enemy/ScatterMeters" };
         private void RemoveRetiredSettings()
         {
             try
@@ -807,6 +845,8 @@ namespace TheExpanse
             catch (Exception ex) { Log.LogError("[Stations] " + ex); }
             try { StationDamage.Frame(); }
             catch (Exception ex) { Log.LogError("[Stations] " + ex); }
+            try { EnemyTurrets.Frame(); ShipDamage.Frame(); }
+            catch (Exception ex) { Log.LogError("[Enemies] " + ex); }
             try { TheExpanse.Weapons.ShipFrame(); }
             catch (Exception ex) { Log.LogError("[Weapons] " + ex); }
             // after the ship's frame is smoothed for this frame: the background is placed from it
@@ -865,6 +905,8 @@ namespace TheExpanse
             FlightSeat.Reset();
             TheExpanse.Weapons.Reset();
             StationDamage.Reset();
+            EnemyTurrets.Reset();
+            ShipDamage.Reset();
             TheExpanse.StationLoot.Reset();
             LootGlow.Reset();
             ShipSetup.Reset();

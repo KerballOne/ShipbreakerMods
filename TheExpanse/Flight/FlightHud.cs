@@ -36,7 +36,8 @@ namespace TheExpanse
         static bool sClockLogged;
         static readonly System.Reflection.FieldInfo? sTimerTextField = HarmonyLib.AccessTools.Field(typeof(BBI.Unity.Game.UI.GameTimerUIController), "m_TimerText");
         static TextMeshProUGUI? sDriveText, sDrivePercent, sRcsText, sRcsPercent, sSpeedText, sTurnText, sAccelText, sAutoText, sPromptText, sPromptKey;
-        static TextMeshProUGUI? sModeText, sAimText, sSystemsText;
+        static TextMeshProUGUI? sModeText, sAimText, sSystemsText, sDamageText;
+        static RawImage? sAimDot, sTorpDot, sRailDot;
         static RectTransform? sAim, sPdcBar, sRail, sRailBar, sTorp, sTorpBar, sLootLayer;
         static TextMeshProUGUI? sToast;
         static readonly List<(RectTransform marker, TextMeshProUGUI text, TextMeshProUGUI count)> sLootMarkers = new List<(RectTransform, TextMeshProUGUI, TextMeshProUGUI)>();
@@ -45,6 +46,51 @@ namespace TheExpanse
         const float LootMarkerRange = 3000f, ClusterSize = 50f;
 
         // A small diamond with its distance on each pickup within 3 km (nearest first), from the view the player sees.
+        // A red hexagon with its distance on each live enemy turret (EnemyTurrets) in view, nearest first, while seated.
+        static RectTransform? sEnemyLayer;
+        static readonly List<(RectTransform marker, TextMeshProUGUI text)> sEnemyMarkers = new List<(RectTransform, TextMeshProUGUI)>();
+        static readonly List<Vector3> sEnemyPositions = new List<Vector3>();
+        static readonly Color EnemyColor = new Color(1f, 0.22f, 0.18f, 0.95f);
+        const int MaxEnemyMarkers = 24;
+
+        static void ShowEnemyMarkers()
+        {
+            if (sEnemyLayer == null) return;
+            EnemyTurrets.Live(sEnemyPositions);
+            bool any = FlightSeat.Seated && sEnemyPositions.Count > 0;
+            sEnemyLayer.gameObject.SetActive(any);
+            if (!any) return;
+            var camera = Camera.main;
+            if (camera == null || !Pdc.View(out var eye, out var view)) return;
+            var size = ((RectTransform)sCanvas!.transform).rect.size;
+            float half = size.y * 0.5f, halfW = size.x * 0.5f;
+            float tanV = Mathf.Tan(FlightCamera.ViewFov(camera) * 0.5f * Mathf.Deg2Rad);
+            sEnemyPositions.Sort((a, b) => (a - eye).sqrMagnitude.CompareTo((b - eye).sqrMagnitude));
+            int shown = 0;
+            foreach (var at in sEnemyPositions)
+            {
+                if (shown >= MaxEnemyMarkers) break;
+                var local = Quaternion.Inverse(view) * (at - eye);
+                if (local.z <= 0.1f) continue;
+                var place = new Vector2(local.x / local.z, local.y / local.z) / tanV * half;
+                if (Mathf.Abs(place.x) > halfW || Mathf.Abs(place.y) > half) continue;
+                while (sEnemyMarkers.Count <= shown)
+                {
+                    var m = Marker(sEnemyLayer, "hex", 18f, EnemyColor, Vector2.zero);
+                    var t = Text("EnemyDistance", m, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -2f),
+                                 new Vector2(120f, 20f), 13f, TextAlignmentOptions.Top, EnemyColor);
+                    sEnemyMarkers.Add((m, t));
+                }
+                var (marker, text) = sEnemyMarkers[shown];
+                marker.gameObject.SetActive(true);
+                marker.anchoredPosition = place;
+                float d = local.magnitude;
+                text.text = d < 1000f ? $"{d:0} M" : $"{d / 1000f:0.0} KM";
+                shown++;
+            }
+            for (int i = shown; i < sEnemyMarkers.Count; i++) sEnemyMarkers[i].marker.gameObject.SetActive(false);
+        }
+
         static void ShowLootMarkers(bool any)
         {
             if (sLootLayer == null) return;
@@ -130,10 +176,13 @@ namespace TheExpanse
             sShadowed = null;
             sReadout = sDriveFill = sRcsFill = sPrompt = null;
             sDriveText = sDrivePercent = sRcsText = sRcsPercent = sSpeedText = sTurnText = sAccelText = sAutoText = sPromptText = sPromptKey = null;
-            sModeText = sAimText = sSystemsText = null;
+            sModeText = sAimText = sSystemsText = sDamageText = null;
+            sAimDot = sTorpDot = sRailDot = null;
             sAim = sPdcBar = sRail = sRailBar = sTorp = sTorpBar = sLootLayer = null;
             sToast = null;
             sLootMarkers.Clear();
+            sEnemyMarkers.Clear();
+            sEnemyLayer = null;
             sTorpText = null;
             sTorpRows.Clear();
             sRailText = sRailCount = sPdcAmmo = null;
@@ -177,6 +226,7 @@ namespace TheExpanse
             sToast!.gameObject.SetActive(toast);
             if (toast) sToast.text = StationLoot.Toast;
             ShowLootMarkers(markers);
+            ShowEnemyMarkers();
             ShowClock(readout && FlightCamera.HudHidden);
         }
 
@@ -252,6 +302,10 @@ namespace TheExpanse
             ShowHome();
             string problem = ShipSystems.Problem;
             sSystemsText!.gameObject.SetActive(problem.Length > 0);
+            // the ship's damage list, left of the middle
+            string damage = ShipDamage.Text;
+            sDamageText!.gameObject.SetActive(damage.Length > 0);
+            if (damage.Length > 0 && sDamageText.text != damage) sDamageText.text = damage;
             if (problem.Length > 0) sSystemsText.text = problem;
             string auto = FlightModel.AutoStatus;
             sAutoText!.gameObject.SetActive(auto.Length > 0);
@@ -292,7 +346,8 @@ namespace TheExpanse
             return m;
         }
 
-        static readonly Color WeaponColor = new Color(1f, 0.35f, 0.25f, 0.95f);
+        static readonly Color WeaponColor = new Color(1f, 0.6f, 0.15f, 0.95f);        // the PDCs' reticle: orange
+        static readonly Color TargetRed = new Color(1f, 0.12f, 0.1f, 1f);           // a sight's dot with a target in it
 
         // The aim cursor where the aim point is on the screen, with the turrets' state.
         static void ShowAim()
@@ -308,23 +363,27 @@ namespace TheExpanse
             float tanV = Mathf.Tan(FlightCamera.ViewFov(Camera.main!) * 0.5f * Mathf.Deg2Rad);
             var local = Quaternion.Inverse(rotation) * Pdc.CursorDirection(rotation);
             var place = local.z > 0.01f ? new Vector2(local.x / local.z, local.y / local.z) / tanV * half : Vector2.zero;
+            // the reticle's half width, as the aim's tangent (the torpedo box's edge, the PDC ring): what the aim
+            // samples for a target (torpedoes) and what the aim assist takes in (PDCs)
+            Pdc.BoxTan = (torp ? 50f * 0.88f : 44f * 0.8f) * 0.5f / half * tanV;
+            float d = Vector3.Distance(position, Pdc.AimPoint);
+            string range = Pdc.AimHit ? (d < 1000f ? $"{d:0} M" : $"{d / 1000f:0.0} KM") : "";
             if (torp)
             {
                 sTorp.anchoredPosition = place;
                 ShowTorpBar();
-                float d = Vector3.Distance(position, Pdc.AimPoint);
-                sTorpText!.text = d < 1000f ? $"{d:0} M" : $"{d / 1000f:0.0} KM";
+                sTorpDot!.color = Pdc.AimHit ? TargetRed : TorpColor;
+                sTorpText!.text = range;
                 return;
             }
             sAim.anchoredPosition = place;
             bool pdc = Weapons.Mode == WeaponMode.Pdc;
             sPdcBar!.gameObject.SetActive(pdc);
+            sAimDot!.color = Pdc.AimHit ? TargetRed : WeaponColor;
             if (pdc)
             {
                 ShowPdcBar();
-                float distance = Vector3.Distance(position, Pdc.AimPoint);
-                sAimText!.text = Pdc.Turrets.Count == 0 ? "NO PDCS"
-                               : Pdc.AimHit ? (distance < 1000f ? $"{distance:0} M" : $"{distance / 1000f:0.0} KM") : "NO TARGET";
+                sAimText!.text = Pdc.Turrets.Count == 0 ? "NO PDCS" : range;
             }
             else sAimText!.text = "";
         }
@@ -416,6 +475,7 @@ namespace TheExpanse
             float half = size.y * 0.5f;
             float tanV = Mathf.Tan(FlightCamera.ViewFov(Camera.main!) * 0.5f * Mathf.Deg2Rad);
             var local = Quaternion.Inverse(view) * (RailGun.SightPoint() - eye);
+            sRailDot!.color = RailGun.SightHit ? TargetRed : RailColor;
             bool ahead = local.z > 0.01f;
             sRail.gameObject.SetActive(ahead);
             if (!ahead) return;
@@ -666,6 +726,10 @@ namespace TheExpanse
             sAutoText = Text("Auto", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge),
                              new Vector2(900f, 30f), 18f, TextAlignmentOptions.Bottom, Amber);
             // over everything there: what is out on the ship (ShipSystems), red
+            // the ship's damage list: top left, a line a part (names colored by state; the header white)
+            sDamageText = Text("ShipDamage", sReadout, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(Edge, -40f),
+                               new Vector2(560f, 260f), 16f, TextAlignmentOptions.TopLeft, Color.white);
+            sDamageText.fontStyle = FontStyles.Bold;
             sSystemsText = Text("ShipSystems", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 104f),
                                 new Vector2(700f, 34f), 24f, TextAlignmentOptions.Bottom, new Color(1f, 0.25f, 0.2f, 1f));
             sSystemsText.fontStyle = FontStyles.Bold;
@@ -675,6 +739,7 @@ namespace TheExpanse
             sModeText.fontStyle = FontStyles.Bold;
             // the rail gun's sight: where the ship's nose points, with its charge under it
             sRail = Marker(sReadout, "railsight", 56f, RailColor, Vector2.zero);
+            sRailDot = Marker(sRail, "dot", 56f, RailColor, Vector2.zero).GetComponent<RawImage>();
             var railBar = new GameObject("RailBar", typeof(RectTransform));
             railBar.transform.SetParent(sRail, false);
             sRailBar = (RectTransform)railBar.transform;
@@ -689,6 +754,7 @@ namespace TheExpanse
             sRailCount.fontStyle = FontStyles.Bold;
             // the torpedoes' cursor: a purple box with bright corners and a dot; under it a bar per tube, then the range
             sTorp = Marker(sReadout, "torpsight", 50f, TorpColor, Vector2.zero);
+            sTorpDot = Marker(sTorp, "dot", 50f, TorpColor, Vector2.zero).GetComponent<RawImage>();
             var torpBar = new GameObject("TorpBar", typeof(RectTransform));
             torpBar.transform.SetParent(sTorp, false);
             sTorpBar = (RectTransform)torpBar.transform;
@@ -700,6 +766,7 @@ namespace TheExpanse
             sTorpText.fontStyle = FontStyles.Bold;
             // the aim cursor (PDC and torpedo modes) and the turrets' state under it
             sAim = Marker(sReadout, "reticle", 44f, WeaponColor, Vector2.zero);
+            sAimDot = Marker(sAim, "dot", 44f, WeaponColor, Vector2.zero).GetComponent<RawImage>();
             sAimText = Text("AimRange", sAim, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -26f),
                             new Vector2(300f, 26f), 18f, TextAlignmentOptions.Top, WeaponColor);
             sPdcAmmo = Text("PdcAmmo", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 30f),
@@ -741,6 +808,12 @@ namespace TheExpanse
                           new Vector2(600f, 34f), 24f, TextAlignmentOptions.Center, LootColor);
             sToast.fontStyle = FontStyles.Bold;
             sToast.gameObject.SetActive(false);
+            // the enemy turrets' red hexagons (full strength), under the loot layer
+            var enemyLayer = new GameObject("EnemyMarkers", typeof(RectTransform));
+            enemyLayer.transform.SetParent(sCanvas.transform, false);
+            sEnemyLayer = (RectTransform)enemyLayer.transform;
+            sEnemyLayer.anchorMin = Vector2.zero; sEnemyLayer.anchorMax = Vector2.one;
+            sEnemyLayer.offsetMin = sEnemyLayer.offsetMax = Vector2.zero;
             var lootLayer = new GameObject("LootMarkers", typeof(RectTransform));
             lootLayer.transform.SetParent(sCanvas.transform, false);
             sLootLayer = (RectTransform)lootLayer.transform;
@@ -893,7 +966,7 @@ namespace TheExpanse
                             a = Line(edge - 0.88f, 0.04f) * 0.35f;
                             bool nearCorner = au > 0.55f && av > 0.55f;
                             if (nearCorner) a = Mathf.Max(a, Line(edge - 0.88f, 0.07f));
-                            if (r < 0.08f) a = 1f;
+
                             break;
                         }
                         case "railsight":   // four corner brackets and a dot: the nose's line
@@ -901,16 +974,17 @@ namespace TheExpanse
                             float au = Abs(u), av = Abs(v);
                             bool corner = au > 0.55f && av > 0.55f && au < 0.95f && av < 0.95f;
                             if (corner) a = Mathf.Max(Line(au - 0.9f, 0.05f) * (av > 0.6f ? 1f : 0f), Line(av - 0.9f, 0.05f) * (au > 0.6f ? 1f : 0f));
-                            if (r < 0.07f) a = 1f;
+
                             break;
                         }
                         case "reticle":     // a ring with four ticks pointing in, and a dot
                             a = Line(r - 0.8f, 0.05f);
                             if (Abs(u) < 0.05f && Abs(v) > 0.45f && Abs(v) < 0.8f) a = Mathf.Max(a, Line(u, 0.05f));
                             if (Abs(v) < 0.05f && Abs(u) > 0.45f && Abs(u) < 0.8f) a = Mathf.Max(a, Line(v, 0.05f));
-                            if (r < 0.07f) a = 1f;
+
                             break;
                         case "ringfill": a = r < 0.93f ? 1f : 0f; break;
+                        case "dot": a = Line(Mathf.Max(0f, r - 0.05f), 0.03f); break;     // the sights' middle dot (its own image, to turn red)
                         case "nose":        // a small plus
                             a = Mathf.Max(Abs(u) < 0.9f ? Line(v, 0.12f) : 0f, Abs(v) < 0.9f ? Line(u, 0.12f) : 0f); break;
                         case "prograde":
@@ -1050,6 +1124,7 @@ namespace TheExpanse
             internal TextMeshProUGUI? Copy;
             TextMeshProUGUI? mText;
             RectTransform? mRect;
+            string? mLast;
 
             void OnDisable() { if (Copy != null) Copy.gameObject.SetActive(false); }
 
@@ -1062,7 +1137,8 @@ namespace TheExpanse
                 bool show = mText.isActiveAndEnabled && mText.color.a > 0.01f;
                 if (Copy.gameObject.activeSelf != show) Copy.gameObject.SetActive(show);
                 if (!show) return;
-                if (Copy.text != mText.text) Copy.text = mText.text;
+                // the shadow: the same words without their colors (a color tag would tint the shadow too)
+                if (mLast != mText.text) { mLast = mText.text; Copy.text = System.Text.RegularExpressions.Regex.Replace(mLast, "</?color[^>]*>", ""); }
                 Copy.fontSize = mText.fontSize;
                 Copy.fontStyle = mText.fontStyle;
                 Copy.alignment = mText.alignment;
@@ -1080,19 +1156,31 @@ namespace TheExpanse
         // on-screen text uses. Its material gets a soft dark underlay (the drop shadow) and a glow (the bloom).
         static readonly System.Reflection.FieldInfo? sVelocityField = HarmonyLib.AccessTools.Field(typeof(VelocityUIController), "m_VelocityTextField");
         static string sFontFrom = "a search";
+        static TMP_FontAsset? sSuitFont;
+        static Material? sSuitMaterial;
 
         static void FindFont()
         {
             sFont = null;
             Material? baseMaterial = null;
-            // the suit HUD's speed readout (VelocityUIController): its font and its material
-            var velocity = Object.FindObjectOfType<VelocityUIController>();
-            if (velocity != null && sVelocityField?.GetValue(velocity) is TMP_Text speed && speed.font != null)
+            // the suit HUD's speed readout (VelocityUIController): its font and its material. Looked for inactive too
+            // (the suit HUD is hidden while seated, so a HUD built in the seat found none and fell back to Rajdhani),
+            // and kept once found: the same font for every HUD built after
+            if (sSuitFont == null)
+                foreach (var velocity in Resources.FindObjectsOfTypeAll<VelocityUIController>())
+                    if (velocity != null && sVelocityField?.GetValue(velocity) is TMP_Text speed && speed.font != null)
+                    {
+                        sSuitFont = speed.font;
+                        sSuitMaterial = speed.fontSharedMaterial;
+                        sFontFrom = $"the suit's speed readout '{speed.name}'";
+                        break;
+                    }
+            if (sSuitFont != null)
             {
-                sFont = speed.font;
-                baseMaterial = speed.fontSharedMaterial;
-                sFontFrom = $"the suit's speed readout '{speed.name}'";
+                sFont = sSuitFont;
+                baseMaterial = sSuitMaterial;
             }
+            else { sFontLogged = false; sFontFrom = "a fallback (the suit HUD's readout is not loaded)"; }    // say so each time
             string[] wanted = { "Rajdhani-SemiBold", "Rajdhani-Medium", "Rajdhani-Regular" };
             var fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();    // only font assets: a handful
             foreach (var name in wanted)

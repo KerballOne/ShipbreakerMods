@@ -44,7 +44,15 @@ namespace TheExpanse
             public DriveEntry? drive;
             public List<SeatEntry> seats = new List<SeatEntry>();
             public List<RcsEntry> rcs = new List<RcsEntry>();
+            public float pdcSize;                   // m, the placed PDC turrets' width; 0 = the MCRN Corvette's PDC
+            public List<PdcEntry> pdcs = new List<PdcEntry>();
         }
+
+        [Serializable] internal class PdcEntry { public V3 position; public V3 up; public V3 forward; }
+
+        // the placed PDC turrets' width when ships.json gives none: the MCRN Corvette's own PDC (its barrel 5.82 m long,
+        // its mount 6.6 x 7.9 m: a 5.3 m turret's barrels are 5.8 m)
+        internal const float DefaultPdcSize = 5.3f;
 
         [Serializable] internal class DriveEntry { public bool set; public V3 position; public V3 direction; public float diameter; }
         [Serializable] internal class SeatEntry { public V3 position; public V3 forward; public V3 up; }
@@ -77,6 +85,7 @@ namespace TheExpanse
                 foreach (var e in sFile.ships)
                 {
                     e.drives ??= new List<DriveEntry>();
+                    e.pdcs ??= new List<PdcEntry>();
                     if (e.drive != null && e.drive.set && e.drives.Count == 0) e.drives.Add(e.drive);
                     e.drive = null;
                 }
@@ -278,6 +287,7 @@ namespace TheExpanse
             sSeats.Clear();
             sDrives.Clear();
             RcsBlocks.Clear();
+            PdcTurrets.Clear();
         }
 
         internal static void Reset()
@@ -319,8 +329,11 @@ namespace TheExpanse
             foreach (var rcs in entry.rcs)
                 RcsBlocks.Add(sMarkers, ToWorld(rcs.position), ToWorldDir(rcs.up).normalized, ToWorldDir(rcs.forward).normalized, size,
                               withBlock: !(entry.noBlocks || rcs.noBlock));
+            float pdcSize = entry.pdcSize > 0f ? entry.pdcSize : DefaultPdcSize;
+            foreach (var pdc in entry.pdcs)
+                PdcTurrets.Add(sMarkers, ToWorld(pdc.position), ToWorldDir(pdc.up).normalized, ToWorldDir(pdc.forward).normalized, pdcSize);
             Plugin.Log.LogInfo($"[Setup] '{sModel}': {entry.seats.Count} seat(s), {(entry.drives.Count > 0 ? DrivesText(entry) : "drive found by its parts")}, " +
-                               $"{entry.rcs.Count} RCS block(s) of {size:0.00} m.");
+                               $"{entry.rcs.Count} RCS block(s) of {size:0.00} m, {entry.pdcs.Count} PDC turret(s) of {pdcSize:0.00} m.");
         }
 
         static float sShipLength;
@@ -395,6 +408,7 @@ namespace TheExpanse
             Match();
             Apply();
             sCharges.Clear();
+            sShipHasPdcs = ShipHasPdcs();
             Main.EventSystem.Post(EnableUnlimitedDemoChargesEvent.GetEvent(true));
             sUnlimitedSet = true;
             Plugin.Log.LogInfo($"[Setup] setup mode on for '{sModel}': place demo charges, then {Key(Plugin.SetupRcsKey)} for RCS blocks, " +
@@ -431,6 +445,7 @@ namespace TheExpanse
             if (Plugin.SetupRcsKey.Value.IsDown()) MakeRcs();
             if (Plugin.SetupDriveKey.Value.IsDown()) MakeDrive();
             if (Plugin.SetupSeatKey.Value.IsDown()) MakeSeat();
+            if (Plugin.SetupPdcKey.Value.IsDown()) MakePdc();
             if (Plugin.SetupRemoveKey.Value.IsDown()) RemoveAimed();
         }
 
@@ -440,6 +455,7 @@ namespace TheExpanse
             $"RCS: ({Key(Plugin.SetupRcsKey)}) = {sEntry?.rcs.Count ?? 0}{Gap}" +
             $"DRIVE: ({Key(Plugin.SetupDriveKey)}) = {(sEntry != null && sEntry.drives.Count > 0 ? sEntry.drives.Count.ToString() : "STOCK")}{Gap}" +
             $"SEAT: ({Key(Plugin.SetupSeatKey)}) = {(sEntry != null && sEntry.seats.Count > 0 ? $"{sEntry.seats.Count} SET" : "COMMAND CHAIRS")}{Gap}" +
+            $"PDC: ({Key(Plugin.SetupPdcKey)}) = {(sShipHasPdcs ? "SHIP HAS PDCS" : (sEntry?.pdcs.Count ?? 0).ToString())}{Gap}" +
             $"REMOVE: ({Key(Plugin.SetupRemoveKey)})";
 
         // "Alt+1" for LeftAlt + Alpha1: modifiers first, short names
@@ -585,6 +601,48 @@ namespace TheExpanse
             return Mathf.Max(0.5f, Mathf.Min(maxA - minA, maxB - minB));
         }
 
+        // A ship with PDCs of its own (the Corvette's PDC_<name>_ pieces): no placed turrets on it.
+        static bool sShipHasPdcs;
+
+        static bool ShipHasPdcs()
+        {
+            foreach (var name in PartsByName().Keys)
+                if (name.StartsWith("PDC_", StringComparison.OrdinalIgnoreCase) && name.EndsWith("_Body_01", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        // Every placed charge becomes a PDC turret, standing on its surface, its rest pointing to the ship's nose.
+        static void MakePdc()
+        {
+            sShipHasPdcs = ShipHasPdcs();
+            if (sShipHasPdcs) { Plugin.Log.LogInfo("[Setup] this ship has PDCs of its own: no turrets placed."); return; }
+            var entry = Entry(true);
+            if (entry == null) return;
+            int made = 0, index = 0;
+            var shipForward = FlightCamera.TryShipFrame(out _, out var fwd, out _) ? fwd : (DrivePlume.TryDriveAxis(out var aft) ? -aft : Vector3.forward);
+            foreach (var placed in sCharges.ToArray())
+            {
+                if (!ChargeSurface(placed, out var point, out var normal, out var hitCollider))
+                {
+                    Plugin.Log.LogInfo($"[Setup] PDC: charge {index + 1}: no surface found; skipped.");
+                    index++;
+                    continue;
+                }
+                SetupLog.Used("PDC", index++, placed.HasHit, point, normal, hitCollider);
+                var up = normal.normalized;
+                var forward = Vector3.ProjectOnPlane(shipForward, up);
+                if (forward.sqrMagnitude < 1e-4f) forward = Vector3.ProjectOnPlane(Vector3.up, up);
+                entry.pdcs.Add(new PdcEntry { position = ToShip(point), up = ToShipDir(up), forward = ToShipDir(forward.normalized) });
+                if (placed.Go != null) RemoveCharge(placed.Go);
+                made++;
+            }
+            sCharges.Clear();
+            if (made == 0) { Plugin.Log.LogInfo("[Setup] no placed charges to make PDC turrets from."); return; }
+            Save();
+            Apply();
+            Plugin.Log.LogInfo($"[Setup] {made} PDC turret(s) added ({entry.pdcs.Count} in all).");
+        }
+
         static void MakeSeat()
         {
             var body = FlightSeat.PlayerBody;
@@ -605,23 +663,29 @@ namespace TheExpanse
             var camera = Camera.main;
             if (entry == null || camera == null || !Ready) return;
             var ray = new Ray(camera.transform.position, camera.transform.forward);
-            float best = 3f; int bestRcs = -1, bestSeat = -1, bestDrive = -1;
+            float best = 3f; int bestRcs = -1, bestSeat = -1, bestDrive = -1, bestPdc = -1;
+            for (int i = 0; i < entry.pdcs.Count; i++)
+            {
+                float d = Vector3.Cross(ray.direction, ToWorld(entry.pdcs[i].position) - ray.origin).magnitude;
+                if (d < best) { best = d; bestPdc = i; }
+            }
             for (int i = 0; i < entry.rcs.Count; i++)
             {
                 float d = Vector3.Cross(ray.direction, ToWorld(entry.rcs[i].position) - ray.origin).magnitude;
-                if (d < best) { best = d; bestRcs = i; bestSeat = -1; }
+                if (d < best) { best = d; bestRcs = i; bestSeat = -1; bestPdc = -1; }
             }
             for (int i = 0; i < entry.seats.Count; i++)
             {
                 float d = Vector3.Cross(ray.direction, ToWorld(entry.seats[i].position) - ray.origin).magnitude;
-                if (d < best) { best = d; bestSeat = i; bestRcs = -1; }
+                if (d < best) { best = d; bestSeat = i; bestRcs = -1; bestPdc = -1; }
             }
             for (int i = 0; i < entry.drives.Count; i++)
             {
                 float d = Vector3.Cross(ray.direction, ToWorld(entry.drives[i].position) - ray.origin).magnitude;
-                if (d < best) { best = d; bestDrive = i; bestSeat = -1; bestRcs = -1; }
+                if (d < best) { best = d; bestDrive = i; bestSeat = -1; bestRcs = -1; bestPdc = -1; }
             }
-            if (bestRcs >= 0) { entry.rcs.RemoveAt(bestRcs); Plugin.Log.LogInfo("[Setup] RCS block removed."); }
+            if (bestPdc >= 0) { entry.pdcs.RemoveAt(bestPdc); Plugin.Log.LogInfo("[Setup] PDC turret removed."); }
+            else if (bestRcs >= 0) { entry.rcs.RemoveAt(bestRcs); Plugin.Log.LogInfo("[Setup] RCS block removed."); }
             else if (bestSeat >= 0) { entry.seats.RemoveAt(bestSeat); Plugin.Log.LogInfo("[Setup] seat removed."); }
             else if (bestDrive >= 0) { entry.drives.RemoveAt(bestDrive); DrivePlume.Reset(); Plugin.Log.LogInfo("[Setup] drive removed."); }
             else { Plugin.Log.LogInfo("[Setup] nothing to remove where you aim (within 3 m of the line)."); return; }

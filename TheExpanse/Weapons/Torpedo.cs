@@ -19,8 +19,9 @@ namespace TheExpanse
     //   doors:   both tubes' doors swing open on their hinges when torpedo mode is selected (the parts are turned,
     //            their joints kept) and close when it is left, or when the tube is empty;
     //   launch:  (once its door is open) a drawn copy of the tube's
-    //            torpedo (no collider) eases out of the tube with puffs of its thrusters, burns briefly to clear the
-    //            ship, turns on its thrusters to the locked point, then lights its drive (a blue plume) and flies there. The real torpedo last in that tube's tray is removed (vaporized, the game's
+    //            torpedo (no collider) eases out of the tube with puffs of its thrusters, strafes on them away from the
+    //            hull (first) and toward the target while turning slowly, turns faster once clear of the hull, then
+    //            lights its drive (a bright blue plume) and flies there. The real torpedo last in that tube's tray is removed (vaporized, the game's
     //            way); when the tray is empty, the one in the tube goes, and the tube is then empty;
     //   impact:  on whatever it meets first (not the own ship) or at the locked point: a real explosion, the game's
     //            ExplosionSystem with the torpedo's own explosive settings when it has them (it damages, shatters and
@@ -54,6 +55,8 @@ namespace TheExpanse
             internal GameObject Visual = null!;
             internal Phase Phase;
             internal float PhaseTime, Age, Length, Speed;
+            internal float Spin;                                     // turn rate now, deg/s (built up and eased off)
+            internal Vector3 Thrust;                                 // the thrusters' push now (world), for the puffs
             internal Vector3 Position, Velocity, LocalStart, Lock;
             internal Quaternion Rotation, LocalRotation;
             internal Vector3 NoseLocal;                              // the torpedo's nose in its own axes
@@ -61,6 +64,11 @@ namespace TheExpanse
             internal LineRenderer Plume = null!, Glow = null!;
             internal readonly List<LineRenderer> Puffs = new List<LineRenderer>();
             internal Vector3 Nose => Rotation * NoseLocal;
+            // the locked object (what the aim ray hit at launch) and the lock point on it, so a moving target is
+            // followed; its velocity measured frame to frame, and Goal the point led by it (where it will be)
+            internal Transform? Target;
+            internal Vector3 TargetLocal, TargetVelocity, TargetLast, Goal;
+            internal bool Tracking, Guided;
         }
 
         struct Blast
@@ -74,8 +82,12 @@ namespace TheExpanse
 
         const string ExplosionGuid = "c620190dd56b9b64badf8501cd8939ef";    // FX_Explosion_ReactorCore
         const float PinRadius = 0.25f;
-        // door twice the first speed; thruster moves (easing out, turning) five times; the drive lights within 20 deg
-        const float OpenSeconds = 0.6f, EjectSpeed = 10f, ClearAccel = 8f, ClearSeconds = 1.5f, TurnRate = 450f, SteerRate = 60f, DriveCone = 20f;
+        // door twice the first speed; out of the tube at EjectSpeed, leaving it at EjectCarry of that; then strafing on
+        // its thrusters (StrafeAccel) away from the hull and toward the target while it turns, slowly (SlowTurn) until
+        // it is ClearMargin beyond the hull, then faster (FastTurn), its turn rate building up and easing off
+        // (SpinAccel); the drive lights within DriveCone once clear (or after MaxClearSeconds), building up over Ignition
+        const float OpenSeconds = 0.6f, EjectSpeed = 10f, EjectCarry = 1.5f, StrafeAccel = 7f, ClearMargin = 10f, MaxClearSeconds = 7f,
+                    SlowTurn = 12f, FastTurn = 110f, SpinAccel = 70f, SteerRate = 60f, DriveCone = 12f, Ignition = 0.4f;
         static readonly Regex HatchName = new Regex(@"^(?:A_|Fore_Section_)Torpedo_Tube_Hatch_(Top|Bottom)$", RegexOptions.IgnoreCase);
         static readonly Regex LoadedName = new Regex(@"^Torpedo_(Top|Bottom)_Tube$", RegexOptions.IgnoreCase);
         static readonly Regex TrayName = new Regex(@"^Torpedo_(Top|Bottom)_Stack(\d+)$", RegexOptions.IgnoreCase);
@@ -244,7 +256,13 @@ namespace TheExpanse
             if (source == null) return;
 
             // the drawn copy, at the tube's torpedo
-            var torp = new Torp { Tube = tube, Lock = Pdc.AimPoint };
+            var torp = new Torp { Tube = tube, Lock = Pdc.AimPoint, Goal = Pdc.AimPoint };
+            if (Pdc.AimHit && Pdc.AimCollider != null)
+            {
+                torp.Target = Pdc.AimCollider.transform;
+                torp.TargetLocal = torp.Target.InverseTransformPoint(torp.Lock);
+                torp.TargetLast = torp.Lock;
+            }
             torp.Visual = Copy(source, out torp.Length);
             torp.Rotation = source.rotation;
             torp.Position = source.position;
@@ -379,10 +397,76 @@ namespace TheExpanse
         }
 
         // One step of a torpedo's flight; true when it detonates.
+        // For the enemy turrets: the torpedoes out of their tubes, and shooting one down (it goes off where it is).
+        internal static void FlyingPositions(List<(Vector3 position, Vector3 velocity)> into)
+        {
+            into.Clear();
+            foreach (var t in sFlying) if (Visible(t)) into.Add((t.Position, t.Velocity));
+        }
+
+        // seen by the enemy turrets: out of its tube and flying EnemyTorpedoDelay seconds (clear of your ship)
+        static bool Visible(Torp t) => t.Visual != null && t.Phase != Phase.Opening && t.Phase != Phase.Eject && t.Age >= Plugin.EnemyTorpedoDelay.Value;
+
+        internal static bool ShootDown(Vector3 from, Vector3 to, float radius)
+        {
+            for (int i = sFlying.Count - 1; i >= 0; i--)
+            {
+                var t = sFlying[i];
+                if (!Visible(t)) continue;
+                var seg = to - from;
+                float k = seg.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(t.Position - from, seg) / seg.sqrMagnitude) : 0f;
+                if ((from + seg * k - t.Position).sqrMagnitude > radius * radius) continue;
+                Plugin.Log.LogInfo($"[Enemies] a torpedo was shot down at {t.Position}.");
+                Detonate(t, t.Position);
+                sFlying.RemoveAt(i);
+                return true;
+            }
+            return false;
+        }
+
+        // For GuidanceDelay seconds the torpedo heads for the point in space it was fired at; then its own guidance
+        // takes over (a visible turn onto a moving target). The locked object (a ship flying by, a piece drifting
+        // off) is followed from launch, its velocity measured; once it is gone, its point flies on at its last
+        // velocity. Guided, the torpedo steers for where the target will be when it gets there: led by its velocity
+        // over the time to go, at the torpedo's closing speed (at least a fifth of its top speed, so the lead stays
+        // sane before the drive is lit).
+        const float GuidanceDelay = 5f;
+
+        static void Track(Torp t, float dt)
+        {
+            if (dt <= 0f) return;
+            bool known = t.Tracking || t.Target != null;
+            if (t.Target != null && t.Target.gameObject.activeInHierarchy)
+            {
+                var now = t.Target.TransformPoint(t.TargetLocal);
+                var v = (now - t.TargetLast) / dt;
+                t.TargetVelocity = t.Tracking ? Vector3.Lerp(t.TargetVelocity, v, Mathf.Clamp01(dt * 6f)) : v;
+                t.Tracking = true;
+                t.TargetLast = now;
+            }
+            else
+            {
+                if (t.Target != null) { t.Target = null; Plugin.Log.LogInfo($"[Weapons] torpedo target gone; flying on to its last course ({t.TargetVelocity.magnitude:0.0} m/s)."); }
+                t.TargetLast += t.TargetVelocity * dt;
+            }
+            if (!known || t.Age < GuidanceDelay) { t.Goal = t.Lock; return; }
+            if (!t.Guided)
+            {
+                t.Guided = true;
+                Plugin.Log.LogInfo($"[Weapons] torpedo guidance on after {t.Age:0.0} s: the target moved {Vector3.Distance(t.Lock, t.TargetLast):0} m, at {t.TargetVelocity.magnitude:0.0} m/s.");
+            }
+            t.Lock = t.TargetLast;
+            var to = t.Lock - t.Position;
+            float closing = Mathf.Max(Vector3.Dot(t.Velocity - t.TargetVelocity, to.normalized), Mathf.Max(10f, Plugin.WeaponsTorpedoSpeed.Value) * 0.2f);
+            float time = Mathf.Min(to.magnitude / closing, 30f);
+            t.Goal = t.Lock + t.TargetVelocity * time;
+        }
+
         static bool Fly(Torp t, float dt)
         {
             t.Age += dt;
             t.PhaseTime += dt;
+            Track(t, dt);
             var tube = t.Tube;
             switch (t.Phase)
             {
@@ -396,21 +480,34 @@ namespace TheExpanse
                     Ride(t, out_);
                     if (out_ >= t.Length + 1.5f)
                     {
-                        t.Velocity = FlightModel.PointVelocity(t.Position) + t.Nose * EjectSpeed;
+                        t.Velocity = FlightModel.PointVelocity(t.Position) + t.Nose * EjectSpeed * EjectCarry;
+                        t.Spin = 0f;
                         Next(t, Phase.Clear);
                     }
                     return false;
                 }
-                case Phase.Clear:       // a short burn to clear the ship; the door closes behind it
-                    t.Velocity += t.Nose * ClearAccel * dt;
-                    if (t.PhaseTime >= ClearSeconds) { Next(t, Phase.Turn); tube.Busy = false; }
-                    break;
-                case Phase.Turn:        // on its thrusters, nose to the locked point
+                case Phase.Clear:       // strafing off the hull (first) and toward the target, turning slowly; the door closes behind it
+                case Phase.Turn:        // clear of the hull: strafing toward the target, turning faster, nose to the locked point
                 {
                     var aim = Steer(t);
-                    var want = Quaternion.FromToRotation(t.Nose, (aim - t.Position).normalized) * t.Rotation;
-                    t.Rotation = Quaternion.RotateTowards(t.Rotation, want, TurnRate * dt);
-                    if (Vector3.Angle(t.Nose, aim - t.Position) < DriveCone) { Next(t, Phase.Drive); t.Speed = 0f; }
+                    var toAim = (aim - t.Position).normalized;
+                    float clear = Clearance(t.Position, out var away);
+                    float c = Mathf.Clamp01(clear / ClearMargin);
+                    if (t.Phase == Phase.Clear && (c >= 1f || t.PhaseTime >= MaxClearSeconds)) { Next(t, Phase.Turn); tube.Busy = false; c = 1f; }
+                    // the push: away from the hull while close to it, always some toward the target (its part across
+                    // the way off the hull, so the two do not fight)
+                    var sideways = Vector3.ProjectOnPlane(toAim, away);
+                    var push = away * (1.6f * (1f - c)) + sideways * 0.6f + toAim * (0.4f * c);
+                    t.Thrust = push.sqrMagnitude > 1e-4f ? push.normalized : Vector3.zero;
+                    t.Velocity += t.Thrust * StrafeAccel * dt;
+                    // the turn: slow while near the hull, faster once clear; the rate built up and eased off before
+                    // the nose arrives (no snapping onto the target)
+                    float angle = Vector3.Angle(t.Nose, toAim);
+                    float cap = Mathf.Lerp(SlowTurn, FastTurn, c * c);
+                    t.Spin = Mathf.Min(t.Spin + SpinAccel * dt, cap, Mathf.Sqrt(2f * SpinAccel * angle) + 1f);
+                    var want = Quaternion.FromToRotation(t.Nose, toAim) * t.Rotation;
+                    t.Rotation = Quaternion.RotateTowards(t.Rotation, want, t.Spin * dt);
+                    if (t.Phase == Phase.Turn && angle < DriveCone) { Next(t, Phase.Drive); t.Speed = 0f; t.Thrust = Vector3.zero; }
                     break;
                 }
                 case Phase.Drive:       // the drive: faster and faster, steering onto the point
@@ -453,12 +550,28 @@ namespace TheExpanse
             return t.Age > Mathf.Max(5f, Plugin.WeaponsTorpedoLife.Value);
         }
 
+        // How far beyond the own hull a point is (its distance from the hull's long axis less the hull's half width;
+        // off the ends, from the end), and the way straight off the hull there.
+        static float Clearance(Vector3 p, out Vector3 away)
+        {
+            var frame = FlightModel.Frame;
+            away = Vector3.up;
+            if (frame == null) return ClearMargin;
+            var a = frame.position - frame.forward * FlightModel.HalfLength;
+            var ab = frame.forward * (2f * FlightModel.HalfLength);
+            float k = ab.sqrMagnitude > 1e-4f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0.5f;
+            var off = p - (a + ab * k);
+            float d = off.magnitude;
+            away = d > 1e-3f ? off / d : frame.up;
+            return d - FlightModel.HalfWidth;
+        }
+
         // Where to head: the locked point, unless the straight way there passes through the own ship (a lock behind
         // it): then a point beside the hull, out from its long axis on the side the torpedo is on, so it arcs round.
         static Vector3 Steer(Torp t)
         {
             var frame = FlightModel.Frame;
-            if (frame == null) return t.Lock;
+            if (frame == null) return t.Goal;
             var a = frame.position - frame.forward * FlightModel.HalfLength;
             var b = frame.position + frame.forward * FlightModel.HalfLength;
             float clear = FlightModel.HalfWidth + 15f;
@@ -469,14 +582,14 @@ namespace TheExpanse
             var ab = b - a;
             for (int i = 2; i <= 24; i++)
             {
-                var p = Vector3.Lerp(t.Position, t.Lock, i / 24f);
+                var p = Vector3.Lerp(t.Position, t.Goal, i / 24f);
                 float along = Vector3.Dot(p - a, ab) / ab.sqrMagnitude;
                 if (along <= 0f || along >= 1f) continue;
                 var q = a + ab * along;
                 float d = (p - q).sqrMagnitude;
                 if (d < best) { best = d; onLine = p; onAxis = q; }
             }
-            if (best >= clear * clear) return t.Lock;
+            if (best >= clear * clear) return t.Goal;
             var outward = onLine - onAxis;
             outward -= Vector3.Project(outward, frame.forward);
             if (outward.sqrMagnitude < 0.01f)
@@ -641,8 +754,8 @@ namespace TheExpanse
         {
             if (sPlumeMaterial == null)
             {
-                sPlumeMaterial = DrivePlume.AdditiveMaterial(Streak(new Color(0.5f, 0.9f, 3.5f), 12f));
-                sGlowMaterial = DrivePlume.AdditiveMaterial(Spot(new Color(1.5f, 2.2f, 4f)));
+                sPlumeMaterial = DrivePlume.AdditiveMaterial(Streak(new Color(1.4f, 2.6f, 9f), 12f));
+                sGlowMaterial = DrivePlume.AdditiveMaterial(Spot(new Color(4f, 5.5f, 10f)));
                 sPuffMaterial = DrivePlume.AdditiveMaterial(Streak(new Color(1.2f, 1.2f, 1.3f), 8f));
             }
             t.Plume = Line(t.Visual.transform, "Plume", sPlumeMaterial);
@@ -672,20 +785,21 @@ namespace TheExpanse
             var tail = t.Position - nose * t.Length * 0.5f;
             bool drive = t.Phase == Phase.Drive;
             float flicker = 0.85f + 0.15f * Mathf.PerlinNoise(Time.time * 20f, t.Age);
-            t.Plume.enabled = t.Glow.enabled = drive || t.Phase == Phase.Clear;
+            // the drive only (the strafing is on the thrusters), lit over Ignition
+            t.Plume.enabled = t.Glow.enabled = drive;
             if (t.Plume.enabled)
             {
-                float power = drive ? 1f : 0.35f;
-                float len = (drive ? 14f : 4f) * flicker;
+                float power = Mathf.SmoothStep(0f, 1f, t.PhaseTime / Ignition);
+                float len = 24f * power * flicker;
                 t.Plume.SetPosition(0, tail - nose * len);
                 t.Plume.SetPosition(1, tail);
-                t.Plume.startWidth = 0.2f * power; t.Plume.endWidth = 1.1f * power;
-                t.Glow.SetPosition(0, tail - nose * 0.6f);
-                t.Glow.SetPosition(1, tail + nose * 0.6f);
-                t.Glow.startWidth = t.Glow.endWidth = 2.6f * power * flicker;
+                t.Plume.startWidth = 0.35f * power; t.Plume.endWidth = 1.8f * power;
+                t.Glow.SetPosition(0, tail - nose * 0.9f);
+                t.Glow.SetPosition(1, tail + nose * 0.9f);
+                t.Glow.startWidth = t.Glow.endWidth = 4f * power * flicker;
             }
-            // thruster puffs while easing out and turning: short white jets off the nose and tail
-            bool puffs = t.Phase == Phase.Eject || t.Phase == Phase.Turn || (t.Phase == Phase.Clear && t.PhaseTime < 0.4f);
+            // thruster puffs while easing out, strafing and turning: short white jets off the nose and tail
+            bool puffs = t.Phase == Phase.Eject || t.Phase == Phase.Turn || t.Phase == Phase.Clear;
             var side = Vector3.Cross(nose, t.Rotation * Vector3.up).normalized;
             if (side.sqrMagnitude < 0.1f) side = Vector3.Cross(nose, Vector3.right).normalized;
             var up = Vector3.Cross(side, nose);
@@ -696,8 +810,10 @@ namespace TheExpanse
                 p.enabled = on;
                 if (!on) continue;
                 var at = t.Position + nose * (i < 2 ? 0.4f : -0.4f) * t.Length;
-                var dir = t.Phase == Phase.Eject ? -nose : (i % 2 == 0 ? side : -side) * (i < 2 ? 1f : -1f) + up * 0.2f;
-                p.SetPosition(0, at);
+                // easing out: backward; strafing: two jets (nose and tail) against the push, two turning it
+                var dir = t.Phase == Phase.Eject ? -nose
+                        : i % 2 == 0 && t.Thrust.sqrMagnitude > 0.01f ? -t.Thrust
+                        : (i < 2 ? side : -side) + up * 0.2f;                p.SetPosition(0, at);
                 p.SetPosition(1, at + dir.normalized * Random.Range(0.8f, 1.6f));
                 p.startWidth = 0.35f; p.endWidth = 0.05f;
             }

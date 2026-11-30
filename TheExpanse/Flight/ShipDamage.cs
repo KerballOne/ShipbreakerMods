@@ -1,0 +1,159 @@
+using System.Collections.Generic;
+using System.Text;
+using BBI.Unity.Game;
+using Unity.Entities;
+using UnityEngine;
+
+namespace TheExpanse
+{
+    // The ship's damage list on the flight HUD: the parts of the ship's main structure that are damaged (their integrity
+    // below what they had when first seen) or destroyed (gone, or destroyed by the game), newest first, by the game's own
+    // names for them (as the scanner shows). Checked a few hundred parts a frame while seated (the whole ship in well
+    // under a second); a part cut loose but whole is not listed.
+    internal static class ShipDamage
+    {
+        sealed class Entry
+        {
+            internal StructurePart Part = null!;
+            internal Entity Entity;
+            internal float Max;
+            internal string Name = "";
+            internal float Share = 1f;          // integrity left, 0..1
+            internal bool Destroyed;
+            internal float ChangedAt;
+        }
+
+        const int PerFrame = 300, Lines = 8;
+        const float DamagedBelow = 0.97f;
+        static readonly List<Entry> sEntries = new List<Entry>();
+        static readonly HashSet<StructurePart> sKnown = new HashSet<StructurePart>();
+        static int sNext;
+        static readonly StringBuilder sText = new StringBuilder();
+        static string sShown = "";
+
+        internal static void Reset()
+        {
+            sEntries.Clear();
+            sKnown.Clear();
+            sNext = 0;
+            sShown = "";
+        }
+
+        // From WeaponMounts' scan of the ship (the first sit, and after a rescan): its main-structure parts.
+        internal static void Note(List<StructurePart> shipParts)
+        {
+            foreach (var part in shipParts)
+            {
+                if (part == null || !sKnown.Add(part) || !FlightModel.IsMainShipPart(part)) continue;
+                sEntries.Add(new Entry { Part = part, Entity = part.Entity, Max = -1f });
+            }
+        }
+
+        // The list for the HUD (rich text, colored): empty when nothing is damaged.
+        internal static string Text => sShown;
+
+        // Every frame (LateUpdate): a slice of the parts checked while seated.
+        internal static void Frame()
+        {
+            if (!FlightSeat.Seated || sEntries.Count == 0) return;
+            var world = World.DefaultGameObjectInjectionWorld;
+            if (world == null) return;
+            var em = world.EntityManager;
+            bool changed = false;
+            for (int n = 0; n < PerFrame && sEntries.Count > 0; n++)
+            {
+                if (sNext >= sEntries.Count) sNext = 0;
+                var e = sEntries[sNext++];
+                if (e.Destroyed) continue;
+                bool gone = e.Part == null || e.Entity == Entity.Null || !em.Exists(e.Entity) || em.HasComponent<PendingDestruction>(e.Entity);
+                if (!gone && em.HasComponent<ObjectIntegrityComponent>(e.Entity))
+                {
+                    var integrity = em.GetComponentData<ObjectIntegrityComponent>(e.Entity);
+                    // as first seen: its integrity then, and its name (while the part is there to ask: one blown up
+                    // outright is gone before it could be named)
+                    if (e.Max < 0f) { e.Max = Mathf.Max(integrity.Current, 1e-3f); NameOf(e); }
+                    float share = Mathf.Clamp01(integrity.Current / e.Max);
+                    if (integrity.Current <= integrity.Min + 1e-3f && integrity.Max > 0f) gone = true;
+                    else if (Mathf.Abs(share - e.Share) > 0.01f)
+                    {
+                        e.Share = share;
+                        if (share < DamagedBelow) { e.ChangedAt = Time.unscaledTime; NameOf(e); }
+                        changed = true;
+                    }
+                }
+                if (gone)
+                {
+                    // destroyed, not just cut off (a part cut loose keeps its entity)
+                    if (e.Max >= 0f || e.Share < 1f)
+                    {
+                        e.Destroyed = true;
+                        e.Share = 0f;
+                        e.ChangedAt = Time.unscaledTime;
+                        NameOf(e);
+                        changed = true;
+                        Plugin.Log.LogInfo($"[Damage] '{e.Name}' ({(e.Part != null ? e.Part.name : "gone")}) destroyed.");
+                        WeaponSounds.ShipPartDestroyed();
+                    }
+                    else e.Destroyed = true;            // gone before it was ever seen: not listed
+                }
+            }
+            if (changed) Build();
+        }
+
+        static void NameOf(Entry e)
+        {
+            if (e.Name.Length > 0) return;
+            string raw = e.Part != null ? e.Part.name : "PART";
+            string name = raw;
+            try
+            {
+                // the part's display name (ObjectInfo), on the part or on its part asset; a localization key is
+                // looked up, a plain name (custom ships' "Display Name OI") used as it is
+                var info = e.Part != null ? e.Part.ObjectInfoAsset : null;
+                if (info == null && e.Part != null && e.Part.StructurePartAsset != null) info = e.Part.StructurePartAsset.Data.ObjectInfoAsset;
+                var id = info != null ? info.Data.ObjectName : "";
+                if (!string.IsNullOrWhiteSpace(id))
+                    name = Main.Instance.LocalizationService.TryLocalize(id, out var localized) && !string.IsNullOrWhiteSpace(localized) ? localized.Trim() : id.Trim();
+            }
+            catch { }
+            e.Name = name.ToUpperInvariant();
+        }
+
+        static readonly Color Yellow = new Color(1f, 0.85f, 0.2f), Orange = new Color(1f, 0.55f, 0.15f), Red = new Color(1f, 0.25f, 0.2f);
+
+        static void Build()
+        {
+            var listed = sEntries.FindAll(e => e.Name.Length > 0 && (e.Destroyed || e.Share < DamagedBelow));
+            if (listed.Count == 0) { sShown = ""; return; }
+            listed.Sort((a, b) => b.ChangedAt.CompareTo(a.ChangedAt));
+            int destroyed = 0;
+            foreach (var e in listed) if (e.Destroyed) destroyed++;
+            sText.Clear();
+            sText.Append($"DAMAGE  {listed.Count - destroyed} HIT, {destroyed} LOST\n");
+            // one line a part name, at the place of its newest change: how many, their integrity averaged (a destroyed
+            // one counts as 0), and how many of them are lost ("FUEL TANK x6  40%  2 LOST"); all lost: DESTROYED
+            var lines = new List<string>();
+            var groups = new Dictionary<string, (int count, int lost, float sum)>();
+            foreach (var e in listed)
+            {
+                groups.TryGetValue(e.Name, out var g);
+                groups[e.Name] = (g.count + 1, g.lost + (e.Destroyed ? 1 : 0), g.sum + (e.Destroyed ? 0f : e.Share));
+            }
+            var done = new HashSet<string>();
+            foreach (var e in listed)
+            {
+                if (!done.Add(e.Name)) continue;
+                var (count, lost, sum) = groups[e.Name];
+                float average = sum / count;
+                bool allLost = lost == count;
+                var color = allLost ? Red : average >= 0.5f ? Yellow : Orange;
+                string name = count > 1 ? $"{e.Name} x{count}" : e.Name;
+                string state = allLost ? "DESTROYED" : $"{average * 100f:0}%" + (lost > 0 ? $"  {lost} LOST" : "");
+                lines.Add($"<color=#{ColorUtility.ToHtmlStringRGB(color)}>{name}  {state}</color>");
+            }
+            for (int i = 0; i < lines.Count && i < Lines; i++) sText.Append(lines[i]).Append('\n');
+            if (lines.Count > Lines) sText.Append($"+{lines.Count - Lines} MORE");
+            sShown = sText.ToString().TrimEnd('\n');
+        }
+    }
+}

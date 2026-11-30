@@ -66,6 +66,8 @@ namespace TheExpanse
             foreach (var pair in bodies)
                 if (barrels.TryGetValue(pair.Key, out var barrel) && trusses.TryGetValue(pair.Key, out var truss)) Pdc.Add(pair.Key, truss, pair.Value, barrel);
                 else Plugin.Log.LogWarning($"[Weapons] PDC '{pair.Key}': body without {(barrels.ContainsKey(pair.Key) ? "" : "a barrel ")}{(trusses.ContainsKey(pair.Key) ? "" : "a truss")}; not driven.");
+            PdcTurrets.Register();
+            ShipDamage.Note(shipParts);
             Pdc.LogNoneOnce();
             Torpedo.Setup();
             var pdcNames = new List<string>();

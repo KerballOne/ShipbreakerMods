@@ -41,6 +41,7 @@ namespace TheExpanse
         internal static float DriveFactor { get; private set; } = 1f;
         internal static float RcsFactor { get; private set; } = 1f;
         internal static string Problem { get; private set; } = "";      // for the HUD: empty when all is well
+        internal static bool Powered { get; private set; } = true;       // the ship has power (placed PDC turrets need it)
 
         const float BaselineDelay = 5f, CheckSeconds = 1f;
         static bool sBaseline;
@@ -60,6 +61,7 @@ namespace TheExpanse
             sReactorElectric = sReactorCryo = sReactorFuel = false;
             sThrusters.Clear();
             DriveFactor = RcsFactor = 1f;
+            Powered = true;
             Problem = sLastState = "";
         }
 
@@ -190,6 +192,7 @@ namespace TheExpanse
             float rcs = blocks > 0 ? (float)blocksOn / blocks : thrusters;
 
             string problem;
+            Powered = power == "";
             if (power != "") { DriveFactor = RcsFactor = 0f; problem = power; }
             else
             {

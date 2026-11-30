@@ -49,6 +49,7 @@ namespace TheExpanse
             sRailCrate = null;
             sLeft.Clear();
             sRail = -1;
+            sPool = -1;
         }
 
         static bool Wanted(string name) =>
@@ -172,9 +173,19 @@ namespace TheExpanse
 
         // ---- PDC ----------------------------------------------------------------------------------------------
 
-        // Its feed complete: every belt, feed and receiver piece of its mount on board.
+        // Placed PDC turrets (PdcTurrets, names "Turret_..."): one shared pool of TurretRounds, no crates or feed; each
+        // needs the ship's power and the hull part it stands on.
+        internal const int TurretRounds = 10000;
+        static int sPool = -1;
+        static bool IsPlaced(string pdc) => pdc.StartsWith(PdcTurrets.Prefix, System.StringComparison.Ordinal);
+        static int Pool => sPool < 0 ? (sPool = TurretRounds) : sPool;
+        static bool AnyPlaced => PdcTurrets.Count > 0;
+
+        // Its feed complete: every belt, feed and receiver piece of its mount on board (a placed turret: power and its
+        // hull part).
         internal static bool PdcReady(string pdc)
         {
+            if (IsPlaced(pdc)) return ShipSystems.Powered && PdcTurrets.OnBoard(pdc);
             if (!sFeeds.TryGetValue(pdc, out var feeds)) return true;
             foreach (var p in feeds) if (!OnBoard(p)) return false;
             return true;
@@ -184,6 +195,12 @@ namespace TheExpanse
         internal static bool TakePdc(string pdc)
         {
             if (!PdcReady(pdc)) return false;
+            if (IsPlaced(pdc))
+            {
+                if (Pool <= 0) return false;
+                sPool--;
+                return true;
+            }
             if (!sCrates.TryGetValue(pdc, out var crates) || crates.Count == 0) return true;      // no crates known: not limited
             foreach (var c in crates)
             {
@@ -196,6 +213,7 @@ namespace TheExpanse
 
         internal static int PdcLeft(string pdc)
         {
+            if (IsPlaced(pdc)) return Pool;
             if (!sCrates.TryGetValue(pdc, out var crates)) return 0;
             float sum = 0f;
             foreach (var c in crates) if (OnBoard(c) && sLeft.TryGetValue(c.Name, out float left)) sum += left;
@@ -205,6 +223,7 @@ namespace TheExpanse
         // A cannon's rounds left as a share of what its crates held (1 when it has no crates known).
         internal static float PdcFraction(string pdc)
         {
+            if (IsPlaced(pdc)) return Mathf.Clamp01(Pool / (float)TurretRounds);
             if (!sCrates.TryGetValue(pdc, out var crates) || crates.Count == 0) return 1f;
             return Mathf.Clamp01(PdcLeft(pdc) / (crates.Count * CrateRounds));
         }
@@ -216,7 +235,7 @@ namespace TheExpanse
             {
                 int crates = 0;
                 foreach (var list in sCrates.Values) crates += list.Count;
-                return crates * CrateRounds;
+                return crates * CrateRounds + (AnyPlaced ? TurretRounds : 0);
             }
         }
 
@@ -227,8 +246,8 @@ namespace TheExpanse
             get
             {
                 int sum = 0;
-                foreach (var pdc in sCrates.Keys) sum += PdcLeft(pdc);
-                return sum;
+                foreach (var pdc in sCrates.Keys) if (!IsPlaced(pdc)) sum += PdcLeft(pdc);
+                return sum + (AnyPlaced ? Pool : 0);
             }
         }
 

@@ -36,6 +36,29 @@ namespace TheExpanse
             internal TurretState State;
             internal Vector3 MuzzleWorld, PointingWorld;
             internal float BarrelHalf;
+            internal float MinBody = -BodyLimit, MaxBody = BodyLimit;          // the body's turn limits
+            internal Transform? Spinner;                                        // a placed turret's barrels, spun while firing
+            internal StructurePart? Mount;                                      // a placed turret: the hull part it stands on
+            internal bool Placed;
+        }
+
+        // A turret placed in setup mode (PdcTurrets): base, gun and barrels under one frame, its axes known: the base
+        // turns about the frame's up, the gun pitches about its left (positive raises it), the barrels point forward.
+        internal static void AddPlaced(string name, Transform frame, Transform bas, Transform gun, Transform barrels, Transform spinner,
+                                       StructurePart? mount, float barrelHalf)
+        {
+            var t = new Turret
+            {
+                Name = name, Prefix = "PDC_" + name + "_", Truss = bas, Body = gun, Barrel = barrels, Frame = frame,
+                TrussAxis = Vector3.up, TrussCenter = Vector3.zero, BodyAxis = Vector3.left, Pointing = Vector3.forward,
+                TrussPos = bas.localPosition, BodyPos = gun.localPosition, BarrelPos = barrels.localPosition,
+                TrussRot = Quaternion.identity, BodyRot = Quaternion.identity, BarrelRot = Quaternion.identity,
+                BarrelHalf = barrelHalf, MinBody = PdcTurrets.MinPitch, MaxBody = PdcTurrets.MaxPitch,
+                Spinner = spinner, Mount = mount, Placed = true,
+            };
+            Place(t);
+            sTurrets.Add(t);
+            if (!sKnown.Contains(name)) sKnown.Add(name);
         }
 
         const float BodyLimit = 110f;                                           // the body's turn either way from rest
@@ -48,6 +71,7 @@ namespace TheExpanse
         internal static Vector3 AimPoint { get; private set; }
         internal static bool AimHit { get; private set; }
         internal static string AimName { get; private set; } = "";
+        internal static Collider? AimCollider { get; private set; }
 
         // A turret's pieces moved to another parent (the ship's structure rebuilt): the mounts are looked for again.
         internal static bool Lost;
@@ -107,6 +131,11 @@ namespace TheExpanse
             };
             sTurrets.Add(t);
             if (!sKnown.Contains(name)) sKnown.Add(name);
+            // its size, for the placed turrets' default (PdcTurrets): the truss, body and barrel's drawn box together
+            var box = new Bounds(body.position, Vector3.zero);
+            foreach (var piece in new[] { truss, body, barrel })
+                foreach (var r in piece.GetComponentsInChildren<Renderer>()) box.Encapsulate(r.bounds);
+            Plugin.Log.LogInfo($"[Weapons] PDC '{name}' size: {box.size.x:0.00} x {box.size.y:0.00} x {box.size.z:0.00} m (world box), barrel {barrelLength:0.00} m.");
             var ship = FlightModel.Frame;
             Plugin.Log.LogInfo($"[Weapons] PDC '{name}': truss turns about {Describe(trussAxis, ship)} through {trussCenter} (axis from {trussHow}), body about its local {bodyLocal} " +
                                $"{Describe(bodyAxis, ship)} ({Vector3.Angle(trussAxis, bodyAxis):0} deg to the truss axis), barrel points " +
@@ -235,6 +264,13 @@ namespace TheExpanse
             {
                 var t = sTurrets[i];
                 // cut off or gone: no longer driven
+                if (t.Placed && (t.Truss == null || !PdcTurrets.OnBoard(t.Name)))
+                {
+                    // a placed turret whose hull part was cut loose: out (it rides that part away)
+                    Plugin.Log.LogInfo($"[Weapons] placed PDC '{t.Name}' is off the ship; out.");
+                    sTurrets.RemoveAt(i);
+                    continue;
+                }
                 if (t.Truss == null || t.Body == null || t.Barrel == null || t.Frame == null || t.Truss.parent != t.Frame)
                 {
                     Plugin.Log.LogInfo($"[Weapons] PDC '{t.Name}' is no longer on its mount; left alone.");
@@ -303,7 +339,7 @@ namespace TheExpanse
                     var bNow = q * b;
                     var fNow = q * t.Pointing;
                     float beta = Mathf.Atan2(Vector3.Dot(d, Vector3.Cross(bNow, fNow)), Vector3.Dot(d, fNow)) * Mathf.Rad2Deg;
-                    if (Mathf.Abs(beta) > BodyLimit) continue;
+                    if (beta < t.MinBody || beta > t.MaxBody) continue;
                     float cost = Mathf.Abs(beta) + 0.25f * Mathf.Abs(Mathf.DeltaAngle(t.TrussAngle, alpha));
                     if (cost < best) { best = cost; truss = alpha; body = beta; found = true; }
                 }
@@ -344,6 +380,7 @@ namespace TheExpanse
                 if (c == null) continue;
                 if (FlightSeat.PlayerCollider != null && c == FlightSeat.PlayerCollider) continue;
                 if (c.name.StartsWith(t.Prefix, System.StringComparison.OrdinalIgnoreCase)) continue;
+                if (t.Placed && c.transform.IsChildOf(t.Frame)) continue;          // a placed turret's own base, drum, barrels
                 var part = c.GetComponentInParent<StructurePart>();
                 if (part != null && part.name.StartsWith(t.Prefix, System.StringComparison.OrdinalIgnoreCase)) continue;
                 return false;
@@ -357,7 +394,38 @@ namespace TheExpanse
             if (!View(out var position, out var rotation)) return;
             var dir = CursorDirection(rotation);
             AimHit = false;
+            AimCollider = null;
             AimPoint = position + dir * range;
+            // PDC aim assist: an enemy turret inside the reticle is the target
+            if (Weapons.Mode == WeaponMode.Pdc && Plugin.WeaponsPdcAimAssist.Value
+                && EnemyTurrets.InReticle(position, dir, Mathf.Max(0.005f, BoxTan), range, out var at, out var enemy, out var enemyName))
+            {
+                AimPoint = at; AimHit = true; AimCollider = enemy; AimName = enemyName;
+                return;
+            }
+            if (Cast(position, dir, range)) return;
+            // torpedoes: anything inside the box will do (a grid of rays over it, the nearest the middle first)
+            if (Weapons.Mode != WeaponMode.Torpedo) return;
+            var right = rotation * Vector3.right;
+            var up = rotation * Vector3.up;
+            float tan = Mathf.Max(0.005f, BoxTan);
+            for (int ring = 1; ring <= 3; ring++)
+                for (int gx = -ring; gx <= ring; gx++)
+                    for (int gy = -ring; gy <= ring; gy++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(gx), Mathf.Abs(gy)) != ring) continue;
+                        var d = (dir + right * (tan * gx / 3f) + up * (tan * gy / 3f)).normalized;
+                        if (Cast(position, d, range)) return;
+                    }
+        }
+
+        // How wide the reticle (the PDC's ring, the torpedoes' box) is, half of it, as the tangent of its angle off the
+        // middle of the view: set by the HUD as it draws it.
+        internal static float BoxTan = 0.03f;
+
+        // The nearest thing a ray from the eye meets that is not the own ship: the aim point on it.
+        static bool Cast(Vector3 position, Vector3 dir, float range)
+        {
             int n = Physics.RaycastNonAlloc(position, dir, sHits, range, ~0, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue;
             for (int i = 0; i < n; i++)
@@ -370,8 +438,10 @@ namespace TheExpanse
                 best = hit.distance;
                 AimPoint = hit.point;
                 AimHit = true;
+                AimCollider = hit.collider;
                 AimName = part != null ? part.name : hit.collider.name;
             }
+            return AimHit;
         }
 
         internal static void LogNoneOnce()

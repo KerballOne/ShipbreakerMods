@@ -247,7 +247,7 @@ namespace TheExpanse
         }
 
         // panel lines just inside each face's edge, a fine border, a few bolt dots in the corners
-        static Texture2D PanelTexture()
+        internal static Texture2D PanelTexture()
         {
             const int N = 64;
             var t = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "TheExpanse_RcsPanel" };
@@ -269,7 +269,7 @@ namespace TheExpanse
         }
 
         // a matte HDRP/Lit material, copied from one of the game's own opaque Lit materials (so the shader is in the build)
-        static Material Matte(Color color, Texture? map, float smoothness)
+        internal static Material Matte(Color color, Texture? map, float smoothness)
         {
             Material? template = null;
             foreach (var m in Resources.FindObjectsOfTypeAll<Material>())

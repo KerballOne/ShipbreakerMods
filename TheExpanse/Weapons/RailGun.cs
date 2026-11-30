@@ -43,6 +43,7 @@ namespace TheExpanse
 
         // Where the slug would strike: the first thing on the line from the muzzle along the nose that is not the own
         // ship (within 5 km), else 5 km out. For the sight, so it sits on what is close as well as far.
+        internal static bool SightHit { get; private set; }
         internal static Vector3 SightPoint()
         {
             Aim(out var from, out var dir);
@@ -58,6 +59,7 @@ namespace TheExpanse
                 if (part != null && FlightModel.IsShipPart(part) && FlightModel.IsMainShipPart(part)) continue;
                 best = h.distance;
             }
+            SightHit = best < far;
             return from + dir * best;
         }
         internal static float ReloadLeft => Mathf.Max(0f, sReadyAt - Time.time);

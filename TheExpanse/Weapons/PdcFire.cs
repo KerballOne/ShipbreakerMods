@@ -188,6 +188,8 @@ namespace TheExpanse
                     sRounds.Add(round);
                     sShots++;
                 }
+                // a placed turret's six barrels spin while it fires
+                if (shooting && t.Spinner != null) t.Spinner.Rotate(0f, 0f, 1800f * dt, Space.Self);
                 // the muzzle flash: on alternate frames, a short bright puff along the barrel
                 bool flash = shooting && (Time.frameCount & 1) == 0;
                 gun.flash.enabled = flash;
