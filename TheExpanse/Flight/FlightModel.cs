@@ -1160,8 +1160,8 @@ namespace TheExpanse
             sThrust = Vector3.ClampMagnitude(new Vector3(Mathf.Clamp(x, -1f, 1f), Mathf.Clamp(y, -1f, 1f), Mathf.Clamp(z, -1f, 1f)), 1f);
 
             // turning: mouse (spin added per movement), and pitch / yaw / roll inputs (turning acceleration); the pad's
-            // pitch follows the game's Invert Y, as the right stick did
-            float invert = LynxControlsUserOptions.InvertYAxis ? -1f : 1f;
+            // pitch follows Invert Flight (Options > Controls; the game's Invert Y by default)
+            float invert = FlightControls.InvertFlight ? -1f : 1f;
             float roll = FlightControls.Value(FlightAction.RollRight) - FlightControls.Value(FlightAction.RollLeft);
             float pitch = Keys(FlightAction.PitchUp) - Keys(FlightAction.PitchDown);
             float yaw = Keys(FlightAction.YawRight) - Keys(FlightAction.YawLeft);

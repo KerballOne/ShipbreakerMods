@@ -216,7 +216,7 @@ namespace TheExpanse
             if (!Weapons.Aiming) return;
             var pad = InputManager.ActiveDevice;
             float rate = Mathf.Max(1f, Plugin.WeaponsAimSpeed.Value) * Time.unscaledDeltaTime;
-            float invert = LynxControlsUserOptions.InvertYAxis ? -1f : 1f;
+            float invert = FlightControls.InvertAim ? -1f : 1f;
             if (pad != null) { sCursorYaw += pad.RightStickX.Value * rate; sCursorPitch += pad.RightStickY.Value * rate * invert; }
             float mouse = Mathf.Max(0f, Plugin.FlightMouseSensitivity.Value) * 0.5f;
             sCursorYaw += MouseAxis("mouse x", "Mouse X") * mouse;

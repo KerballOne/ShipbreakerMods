@@ -88,6 +88,12 @@ namespace TheExpanse
                 a.Entry = config.Bind("Flight Controls", a.Id.ToString(), string.Join(", ", a.Defaults),
                     $"{a.Name}: key, second key, pad (the game's input names; also set in Options > Controls > FLIGHT). " +
                     "None for none; '|' between alternatives, '+' for inputs held together.");
+            InvertFlightEntry = config.Bind("Flight Controls", "InvertFlight", InvertDefault,
+                "Up and down reversed for pitching the ship: On, Off, or Game (as the game's own Invert Y; " +
+                "also set in Options > Controls, Invert Flight).");
+            InvertAimEntry = config.Bind("Flight Controls", "InvertAim", InvertDefault,
+                "Up and down reversed for aiming the PDCs: On, Off, or Game (as the game's own Invert Y; " +
+                "also set in Options > Controls, Invert Aim).");
             // lines still at an earlier test build's default take today's (the pad slot holds one button, as the menu
             // sets it, so the old "LB or L3" defaults went)
             foreach (var (id, old) in sOldDefaults)
@@ -95,6 +101,21 @@ namespace TheExpanse
                 var entry = Get(id).Entry;
                 if (entry != null && entry.Value.Replace(" ", "") == old) entry.Value = string.Join(", ", Get(id).Defaults);
             }
+        }
+
+        // ---- invert flight and aim: On, Off, or Game (the game's own Invert Y, the default) -------------------------------
+
+        internal static ConfigEntry<string>? InvertFlightEntry, InvertAimEntry;
+        internal const string InvertDefault = "Game";
+        internal static bool InvertFlight => ResolveInvert(InvertFlightEntry?.Value);
+        internal static bool InvertAim => ResolveInvert(InvertAimEntry?.Value);
+
+        internal static bool ResolveInvert(string? value)
+        {
+            var v = (value ?? "").Trim();
+            if (v.Equals("On", StringComparison.OrdinalIgnoreCase) || v.Equals("true", StringComparison.OrdinalIgnoreCase)) return true;
+            if (v.Equals("Off", StringComparison.OrdinalIgnoreCase) || v.Equals("false", StringComparison.OrdinalIgnoreCase)) return false;
+            try { return LynxControlsUserOptions.InvertYAxis; } catch { return false; }
         }
 
         static readonly (FlightAction, string)[] sOldDefaults =
