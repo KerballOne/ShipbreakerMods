@@ -49,7 +49,29 @@ namespace TheExpanse
         // A red hexagon with its distance on each live enemy turret (EnemyTurrets) in view, nearest first, while seated.
         static RectTransform? sEnemyLayer;
         static readonly List<(RectTransform marker, TextMeshProUGUI text)> sEnemyMarkers = new List<(RectTransform, TextMeshProUGUI)>();
-        static readonly List<Vector3> sEnemyPositions = new List<Vector3>();
+        static readonly List<EnemyTurrets.Marker> sEnemyPositions = new List<EnemyTurrets.Marker>();
+        static readonly Color EnemyCloseText = new Color(1f, 0.88f, 0.8f, 1f);
+        static readonly Color SafeColor = new Color(0.35f, 1f, 0.45f, 0.95f);
+        static TextMeshProUGUI? sThreatText;
+
+        // The enemy line, over the damage list: "ENEMY TURRETS: 3 TRACKED  |  1 FIRING" while any has its gun on you or is
+        // firing, "ENEMY TURRETS: SAFE ZONE" (green) in the safe bubble round the bay; else hidden.
+        static void ShowThreat()
+        {
+            if (sThreatText == null) return;
+            string line = "";
+            Color color = EnemyColor;
+            if (Plugin.EnemiesEnabled.Value)
+            {
+                if (EnemyTurrets.SafeNow) { line = "ENEMY TURRETS: SAFE ZONE"; color = SafeColor; }
+                else if (EnemyTurrets.Tracked > 0 || EnemyTurrets.Firing > 0)
+                    line = $"ENEMY TURRETS: {EnemyTurrets.Tracked} TRACKED  |  {EnemyTurrets.Firing} FIRING";
+            }
+            sThreatText.gameObject.SetActive(line.Length > 0);
+            if (line.Length == 0) return;
+            if (sThreatText.text != line) sThreatText.text = line;
+            sThreatText.color = color;
+        }
         static readonly Color EnemyColor = new Color(1f, 0.22f, 0.18f, 0.95f);
         const int MaxEnemyMarkers = 24;
 
@@ -65,10 +87,12 @@ namespace TheExpanse
             var size = ((RectTransform)sCanvas!.transform).rect.size;
             float half = size.y * 0.5f, halfW = size.x * 0.5f;
             float tanV = Mathf.Tan(FlightCamera.ViewFov(camera) * 0.5f * Mathf.Deg2Rad);
-            sEnemyPositions.Sort((a, b) => (a - eye).sqrMagnitude.CompareTo((b - eye).sqrMagnitude));
+            sEnemyPositions.Sort((a, b) => (a.At - eye).sqrMagnitude.CompareTo((b.At - eye).sqrMagnitude));
             int shown = 0;
-            foreach (var at in sEnemyPositions)
+            bool blinkOn = Mathf.Repeat(Time.unscaledTime * 6f, 1f) < 0.5f;
+            foreach (var m0 in sEnemyPositions)
             {
+                var at = m0.At;
                 if (shown >= MaxEnemyMarkers) break;
                 var local = Quaternion.Inverse(view) * (at - eye);
                 if (local.z <= 0.1f) continue;
@@ -86,6 +110,13 @@ namespace TheExpanse
                 marker.anchoredPosition = place;
                 float d = local.magnitude;
                 text.text = d < 1000f ? $"{d:0} M" : $"{d / 1000f:0.0} KM";
+                // its state: dim while idle, solid while its gun is on you, blinking fast while it fires; its distance
+                // bright inside its close range of you
+                var c = EnemyColor;
+                c.a = m0.Firing ? (blinkOn ? 1f : 0.15f) : m0.Tracking ? 1f : 0.4f;
+                var image = marker.GetComponent<RawImage>();
+                if (image != null) image.color = c;
+                text.color = m0.Close ? EnemyCloseText : new Color(EnemyColor.r, EnemyColor.g, EnemyColor.b, m0.Tracking || m0.Firing ? 1f : 0.5f);
                 shown++;
             }
             for (int i = shown; i < sEnemyMarkers.Count; i++) sEnemyMarkers[i].marker.gameObject.SetActive(false);
@@ -183,6 +214,7 @@ namespace TheExpanse
             sLootMarkers.Clear();
             sEnemyMarkers.Clear();
             sEnemyLayer = null;
+            sThreatText = null;
             sTorpText = null;
             sTorpRows.Clear();
             sRailText = sRailCount = sPdcAmmo = null;
@@ -227,6 +259,7 @@ namespace TheExpanse
             if (toast) sToast.text = StationLoot.Toast;
             ShowLootMarkers(markers);
             ShowEnemyMarkers();
+            ShowThreat();
             ShowClock(readout && FlightCamera.HudHidden);
         }
 
@@ -730,6 +763,9 @@ namespace TheExpanse
             sDamageText = Text("ShipDamage", sReadout, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(Edge, -40f),
                                new Vector2(560f, 260f), 16f, TextAlignmentOptions.TopLeft, Color.white);
             sDamageText.fontStyle = FontStyles.Bold;
+            sThreatText = Text("EnemyThreat", sReadout, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(Edge, -14f),
+                               new Vector2(560f, 24f), 16f, TextAlignmentOptions.TopLeft, EnemyColor);
+            sThreatText.fontStyle = FontStyles.Bold;
             sSystemsText = Text("ShipSystems", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 104f),
                                 new Vector2(700f, 34f), 24f, TextAlignmentOptions.Bottom, new Color(1f, 0.25f, 0.2f, 1f));
             sSystemsText.fontStyle = FontStyles.Bold;

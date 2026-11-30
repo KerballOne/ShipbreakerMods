@@ -151,7 +151,7 @@ namespace TheExpanse
         internal static ConfigEntry<bool> StationLootCopies = null!, StationScannerMarkers = null!;
         internal static ConfigEntry<string> StationExtraTargets = null!;
         internal static ConfigEntry<bool> EnemiesEnabled = null!;
-        internal static ConfigEntry<float> EnemyRange = null!, EnemyCloseRange = null!, EnemyThreatSeconds = null!, EnemyBurstSeconds = null!, EnemyHoldSeconds = null!, EnemySize = null!, EnemyTurnRate = null!, EnemyScatter = null!, EnemyScatterMax = null!, EnemyScatterSpeed = null!, EnemyPlayerDamage = null!, EnemyFireRate = null!, EnemyDamagePerRound = null!, EnemyBurstAfterHit = null!, EnemySafeRadius = null!;
+        internal static ConfigEntry<float> EnemyRange = null!, EnemyCloseRange = null!, EnemySuitCloseRange = null!, EnemyStationStandoff = null!, EnemyStationSpacing = null!, EnemyThreatSeconds = null!, EnemyBurstSeconds = null!, EnemyHoldSeconds = null!, EnemySize = null!, EnemyTurnRate = null!, EnemyScatter = null!, EnemyScatterMax = null!, EnemyScatterSpeed = null!, EnemyPlayerDamage = null!, EnemyFireRate = null!, EnemyDamagePerRound = null!, EnemyBurstAfterHit = null!, EnemySafeRadius = null!;
         internal static ConfigEntry<bool> EnemySafeZone = null!, EnemyPlayerDamageOn = null!;
         internal static ConfigEntry<int> EnemyStationTurrets = null!, EnemyPolarisTurrets = null!, EnemyShipTurrets = null!;
         internal static ConfigEntry<float> EnemyMinShipSize = null!, EnemyTorpedoDelay = null!, EnemyShipLag = null!, EnemyTorpedoLag = null!;
@@ -536,17 +536,21 @@ namespace TheExpanse
                 "Small enemy PDC turrets float around the salvage stations and the Polaris. One hit destroys one (it may spill loot). They fire at your ship and your torpedoes in flight.");
             EnemyRange = Config.Bind("Weapons - Enemy", "TrackingRange", 1800f,
                 "How far the enemy turrets see, in meters: within it they turn to follow your ship (or a torpedo), but fire only on a threat (CloseRange, ThreatSeconds).");
-            EnemyCloseRange = Config.Bind("Weapons - Enemy", "CloseRange", 300f,
-                "Threat detection: anything tracked this close (meters) is a threat and fired on, however slowly it comes.");
+            EnemyCloseRange = Config.Bind("Weapons - Enemy", "CloseRange", 800f,
+                "Threat detection: your ship (or a torpedo) tracked this close, in meters, is a threat and fired on, however slowly it comes.");
+            EnemySuitCloseRange = Config.Bind("Weapons - Enemy", "SuitCloseRange", 300f,
+                "Threat detection: you in your suit this close, in meters, are a threat and fired on, however slowly you come.");
             EnemyThreatSeconds = Config.Bind("Weapons - Enemy", "ThreatSeconds", 10f,
                 "Threat detection: farther out, a target is fired on when it would reach the turret within this many seconds at the speed it closes on it (a ship coming at 50 m/s from 500 m; a torpedo as soon as it is seen). 0 = CloseRange only.");
             EnemyBurstSeconds = Config.Bind("Weapons - Enemy", "BurstSeconds", 4f, "Overheat protection: an enemy turret fires bursts this many seconds long...");
             EnemyHoldSeconds = Config.Bind("Weapons - Enemy", "HoldSeconds", 3f, "...then holds its fire this many seconds to cool down.");
-            EnemyStationTurrets = Config.Bind("Weapons - Enemy", "StationTurrets", 3, "Turrets around each salvage station.");
-            EnemyPolarisTurrets = Config.Bind("Weapons - Enemy", "PolarisTurrets", 6, "Turrets around the Polaris (they fly with it).");
+            EnemyStationTurrets = Config.Bind("Weapons - Enemy", "StationTurrets", 4, "Turrets at each salvage station: a ring (a diamond for 4) floating off its face toward the work bay, facing it.");
+            EnemyStationStandoff = Config.Bind("Weapons - Enemy", "StationStandoff", 40f, "How far a station's ring of turrets floats off its face toward the bay, in meters.");
+            EnemyStationSpacing = Config.Bind("Weapons - Enemy", "StationSpacing", 25f, "The radius of a station's ring of turrets, in meters (a tight diamond for 4).");
+            EnemyPolarisTurrets = Config.Bind("Weapons - Enemy", "PolarisTurrets", 8, "Turrets on the Polaris's hull (they fly with it), like a battleship's: one on top and one under in the middle, the rest in rows along both sides (3 a side for 8).");
             EnemyShipTurrets = Config.Bind("Weapons - Enemy", "ShipTurrets", 1, "Turrets with each of the village's big background ships (BGShip_*; not the small ones flying paths).");
             EnemyMinShipSize = Config.Bind("Weapons - Enemy", "MinShipSize", 40f, "A village ship gets turrets only if it is at least this long, in meters (its drawn box's longest side).");
-            EnemyTorpedoDelay = Config.Bind("Weapons - Enemy", "TorpedoDelay", 7f, "Seconds after launch before the enemy turrets pick up a torpedo (it is clear of your ship before they can shoot it down).");
+            EnemyTorpedoDelay = Config.Bind("Weapons - Enemy", "TorpedoDelay", 5f, "Seconds after launch before the enemy turrets pick up a torpedo (it is clear of your ship before they can shoot it down).");
             EnemyShipLag = Config.Bind("Weapons - Enemy", "ShipTrackingLag", 0.7f, "How far behind your ship an enemy turret's aim lags, in seconds (poor tracking: it aims where you were). 0 = no lag.");
             EnemyTorpedoLag = Config.Bind("Weapons - Enemy", "TorpedoTrackingLag", 0f, "How far behind a torpedo an enemy turret's aim lags, in seconds (they lead torpedoes too).");
             EnemySize = Config.Bind("Weapons - Enemy", "Size", 3f, "An enemy turret's width, in meters.");

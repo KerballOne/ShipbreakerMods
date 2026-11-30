@@ -35,6 +35,8 @@ namespace TheExpanse
             internal Vector3 LastPos, ParentScale;      // last frame's place (its velocity), its parent's scale undone
             internal bool HasLast;
             internal float Spread;                      // degrees each round may fly off, from the target's crossing speed
+            internal bool TrackingYou, CloseToYou;     // this frame, for the HUD: its gun on you; you within its close range
+            internal float FiredAt = -10f;              // Time.time of its last round
             internal bool FiredAtYou;                   // logged once: it opened fire on you in your suit
             internal bool Dead;
         }
@@ -70,11 +72,31 @@ namespace TheExpanse
             sSuit = null;
             sSuitTarget = false;
             sSparks.Clear();
+            sShown = true;
+            sHitsLogged.Clear();
+            sHitChecks.Clear();
             sFreeSparks.Clear();
         }
 
         // The live ones, for the HUD's red hexagons.
-        internal static void Live(List<Vector3> into)
+        // For the HUD: how many live turrets have their guns on you, how many are firing (at you or your torpedoes),
+        // and whether you are in the safe zone round the bay.
+        internal static int Tracked { get; private set; }
+        internal static int Firing { get; private set; }
+        internal static bool SafeNow { get; private set; }
+        static bool IsFiring(Enemy e) => Time.time - e.FiredAt < 0.3f;
+
+        internal struct Marker { internal Vector3 At; internal bool Tracking, Firing, Close; }
+
+        internal static void Live(List<Marker> into)
+        {
+            into.Clear();
+            foreach (var e in sEnemies)
+                if (!e.Dead && e.B.Root != null && e.B.Root.gameObject.activeInHierarchy)
+                    into.Add(new Marker { At = e.B.Holder.position, Tracking = e.TrackingYou, Firing = IsFiring(e), Close = e.CloseToYou });
+        }
+
+        internal static void LivePositions(List<Vector3> into)
         {
             into.Clear();
             foreach (var e in sEnemies) if (!e.Dead && e.B.Root != null && e.B.Root.gameObject.activeInHierarchy) into.Add(e.B.Holder.position);
@@ -83,12 +105,16 @@ namespace TheExpanse
         // From StationDamage's setup: count turrets around a target, out of its drawn box, riding with it.
         // station: a salvage station's turrets sit closer in (0.7 of its box's half-diagonal, not 1.2) and lean toward
         // the work bay (the side you come from).
-        internal static void SpawnAround(Transform owner, Bounds box, int count, string name, bool station = false, List<Collider>? skin = null)
+        internal static void SpawnAround(Transform owner, Bounds box, int count, string name, bool station = false, List<Collider>? skin = null, bool carrier = false)
         {
-            if (!Plugin.Enabled.Value || !Plugin.EnemiesEnabled.Value || count <= 0 || owner == null) return;
+            if (!Plugin.Enabled.Value || count <= 0 || owner == null) return;          // made even with Enemy Turrets off: shown when it is switched on
+            // a station: a tight diamond floating off its face toward the bay
+            if (station) { Diamond(owner, box, count, name, skin); return; }
             if (skin != null && skin.Count > 0)
             {
-                if (OnSkin(owner, box, count, name, station, skin)) return;
+                // the Polaris: on its hull like a battleship's guns (rows along both sides, one on top, one under);
+                // a village ship: along its length, from any side
+                if (carrier ? OnSkin(owner, box, count, name, false, skin, Battleship(box, count)) : OnSkin(owner, box, count, name, station, skin)) return;
                 Plugin.Log.LogInfo($"[Enemies] no ray met the skin of '{owner.name}' ({skin.Count} collider(s)); floating round it instead.");
             }
             float radius = Mathf.Max(5f, box.extents.magnitude) * (station ? 0.7f : 1.2f);
@@ -128,8 +154,75 @@ namespace TheExpanse
         // On the target's skin: spread evenly along its longest side (the middle 80 %), each standing on the hull where a
         // ray from outside toward that point of the long axis first meets it, from a side picked at random (a station's
         // mostly from the work bay's side). False when none could be placed (then they float round it).
-        static bool OnSkin(Transform owner, Bounds box, int count, string name, bool station, List<Collider> skin)
+        // A station's turrets: count of them in a ring (a diamond for 4: top, right, bottom, left) StationSpacing out
+        // from its middle, in a plane facing the work bay, StationStandoff off the station's face toward the bay (where
+        // a ray from the bay's side toward its middle first meets it). Each stands facing the bay: the whole bay side
+        // in its sight.
+        static void Diamond(Transform owner, Bounds box, int count, string name, List<Collider>? skin)
         {
+            float size = Mathf.Max(0.5f, Plugin.EnemySize.Value);
+            var toBay = BayAt() - box.center;
+            toBay = toBay.sqrMagnitude > 1f ? toBay.normalized : Vector3.up;
+            Physics.SyncTransforms();
+            var ray = new Ray(box.center + toBay * (box.extents.magnitude + 50f), -toBay);
+            float best = float.MaxValue;
+            string on = "its box";
+            if (skin != null)
+            {
+                bool hasMesh = skin.Exists(c => c is MeshCollider);
+                foreach (var c in skin)
+                    if (c != null && c.enabled && (!hasMesh || !(c is BoxCollider)) && c.Raycast(ray, out var hit, box.extents.magnitude * 2f + 100f) && hit.distance < best)
+                    { best = hit.distance; on = $"'{c.name}'"; }
+            }
+            if (best == float.MaxValue && !box.IntersectRay(ray, out best)) best = box.extents.magnitude + 50f;
+            var face = ray.GetPoint(best);
+            float standoff = Mathf.Max(0f, Plugin.EnemyStationStandoff.Value), spacing = Mathf.Max(0f, Plugin.EnemyStationSpacing.Value);
+            var middle = face + toBay * standoff;
+            var right = Vector3.Cross(Vector3.up, toBay);
+            if (right.sqrMagnitude < 1e-4f) right = Vector3.Cross(Vector3.forward, toBay);
+            right.Normalize();
+            var up2 = Vector3.Cross(toBay, right);
+            for (int i = 0; i < count; i++)
+            {
+                float a = i * Mathf.PI * 2f / count;
+                var at = count == 1 ? middle : middle + (up2 * Mathf.Cos(a) + right * Mathf.Sin(a)) * spacing;
+                var built = PdcTurrets.Build(owner, at, toBay, up2, size, enemy: true);
+                var e = new Enemy { Name = $"{name} turret {i + 1}", B = built };
+                foreach (var c in built.Colliders) sByCollider[c] = e;
+                sEnemies.Add(e);
+                sSpawned++;
+            }
+            Plugin.Log.LogInfo($"[Enemies] {count} turret(s) in a ring {spacing:0} m wide-radius facing the bay, {standoff:0} m off the face of '{owner.name}' ({name}) on {on} " +
+                               $"at {face} ({Vector3.Distance(middle, BayAt()):0} m from the bay) ({sSpawned} in all).");
+        }
+
+        // The Polaris's layout: (along its length -1..1, which way out) for each turret: one on top and one under, in the
+        // middle; the rest in rows along both sides (3 a side for 8). Its long axis is the box's longest, its height the
+        // shortest, its sides the other.
+        static List<(float along, Vector3 side)> Battleship(Bounds box, int count)
+        {
+            var s = box.size;
+            int k = s.x >= s.y && s.x >= s.z ? 0 : s.y >= s.z ? 1 : 2;
+            int a = (k + 1) % 3, b = (k + 2) % 3;
+            int upAxis = s[a] <= s[b] ? a : b, sideAxis = upAxis == a ? b : a;
+            var up = Vector3.zero; up[upAxis] = 1f;
+            var side = Vector3.zero; side[sideAxis] = 1f;
+            var list = new List<(float, Vector3)>();
+            int rows = count >= 2 ? count - 2 : 0;
+            int perSide = rows / 2, extra = rows - perSide * 2;
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                int n = perSide + (sign > 0 ? extra : 0);
+                for (int i = 0; i < n; i++) list.Add((n == 1 ? 0f : Mathf.Lerp(-0.75f, 0.75f, i / (float)(n - 1)), side * sign));
+            }
+            if (count >= 1) list.Add((0f, up));
+            if (count >= 2) list.Add((0f, -up));
+            return list;
+        }
+
+        static bool OnSkin(Transform owner, Bounds box, int count, string name, bool station, List<Collider> skin, List<(float along, Vector3 side)>? layout = null)
+        {
+            if (layout != null) count = layout.Count;
             var size3 = box.size;
             int k = size3.x >= size3.y && size3.x >= size3.z ? 0 : size3.y >= size3.z ? 1 : 2;
             var axis = Vector3.zero; axis[k] = 1f;
@@ -152,11 +245,12 @@ namespace TheExpanse
             var meshes = new Dictionary<Mesh, (Vector3[] v, Vector3[] n)>();
             for (int i = 0; i < count; i++)
             {
-                var along0 = box.center + axis * (count == 1 ? 0f : Mathf.Lerp(-half, half, i / (float)(count - 1)));
+                var along0 = layout != null ? box.center + axis * (layout[i].along * box.extents[k])
+                           : box.center + axis * (count == 1 ? 0f : Mathf.Lerp(-half, half, i / (float)(count - 1)));
                 bool done = false;
                 for (int tries = 0; tries < 32 && !done; tries++)
                 {
-                    var side = Vector3.ProjectOnPlane(Random.onUnitSphere, axis);
+                    var side = layout != null ? layout[i].side : Vector3.ProjectOnPlane(Random.onUnitSphere, axis);
                     if (side.sqrMagnitude < 1e-3f) continue;
                     side.Normalize();
                     if (toBay != Vector3.zero && tries < 20) side = (side * 0.5f + toBay).normalized;
@@ -166,6 +260,7 @@ namespace TheExpanse
                     if (tries >= 6)
                     {
                         var across = Vector3.ProjectOnPlane(Random.insideUnitSphere, axis);
+                        if (layout != null) across = Vector3.ProjectOnPlane(across, side);       // its side kept
                         along += Vector3.Scale(across, box.extents) * 0.6f + axis * (Random.Range(-0.15f, 0.15f) * box.size[k]);
                     }
                     var ray = new Ray(along + side * reach, -side);
@@ -188,7 +283,7 @@ namespace TheExpanse
                 // the meshes themselves, not the physics)
                 for (int sides = 0; sides < 4 && !done; sides++)
                 {
-                    var side = Vector3.ProjectOnPlane(Random.onUnitSphere, axis);
+                    var side = layout != null ? layout[i].side : Vector3.ProjectOnPlane(Random.onUnitSphere, axis);
                     if (side.sqrMagnitude < 1e-3f) continue;
                     side.Normalize();
                     if (toBay != Vector3.zero && sides < 3) side = (side * 0.5f + toBay).normalized;
@@ -277,6 +372,9 @@ namespace TheExpanse
 
         // PDC aim assist: the live turret nearest the middle of the reticle (within tan of the aim line), in range and
         // in sight from the eye (the first thing a ray toward it meets is the turret, or nothing nearer than it).
+        static bool sShown = true;                  // the turrets shown (Enemy Turrets on)
+        static Enemy? sAssisted;                    // the PDC aim assist's current pick
+
         internal static bool InReticle(Vector3 eye, Vector3 dir, float tan, float range, out Vector3 at, out Collider? collider, out string name)
         {
             at = Vector3.zero; collider = null; name = "";
@@ -289,18 +387,22 @@ namespace TheExpanse
                 float along = Vector3.Dot(to, dir);
                 if (along <= 1f || along > range) continue;
                 float off = (to - dir * along).magnitude / along;
-                if (off >= best) continue;
+                if (e == sAssisted ? off >= tan * 1.5f : off >= best) continue;
                 // in sight
                 float distance = to.magnitude;
                 if (Physics.Raycast(eye, to / distance, out var hit, distance, ~0, QueryTriggerInteraction.Ignore)
-                    && hit.distance < distance - 3f * Mathf.Max(0.5f, Plugin.EnemySize.Value) && !(sByCollider.TryGetValue(hit.collider, out var other) && other == e))
+                    && hit.distance < distance - 3f * Mathf.Max(0.5f, Plugin.EnemySize.Value) && !sByCollider.ContainsKey(hit.collider))      // another turret in the way is a target too
                 {
                     var part = hit.collider.GetComponentInParent<StructurePart>();
                     bool own = (part != null && FlightModel.IsShipPart(part)) || (FlightSeat.PlayerCollider != null && hit.collider == FlightSeat.PlayerCollider);
                     if (!own) continue;
                 }
+                // held on the one it already has while that stays in (half as wide again), so the guns do not swing between
+                // turrets close together
+                if (e == sAssisted && off < tan * 1.5f) { found = e; break; }
                 best = off; found = e;
             }
+            sAssisted = found;
             if (found == null) return false;
             at = found.B.Holder.position;
             collider = found.B.Colliders.Length > 0 ? found.B.Colliders[0] : null;
@@ -342,21 +444,34 @@ namespace TheExpanse
         internal static void Frame()
         {
             FlySparks(Time.deltaTime);
+            CheckHits();
             FadeFlash();
             if (sEnemies.Count == 0 && sRounds.Count == 0) return;
+            // Enemy Turrets switched off (or back on) in the options: all of them hidden (or shown again), their rounds gone
+            bool on = Plugin.Enabled.Value && Plugin.EnemiesEnabled.Value;
+            if (on != sShown)
+            {
+                sShown = on;
+                foreach (var e in sEnemies) if (!e.Dead && e.B.Root != null) e.B.Root.gameObject.SetActive(on);
+                if (!on) { foreach (var r in sRounds) Free(r.Tracer); sRounds.Clear(); }
+                Plugin.Log.LogInfo($"[Enemies] turrets {(on ? "shown" : "hidden")} ({sEnemies.Count} in all).");
+            }
+            if (!on) { Tracked = Firing = 0; SafeNow = false; return; }
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
             var shipCenter = Vector3.zero;
             bool flying = FlightModel.Flying && FlightCamera.TryShipFrame(out shipCenter, out _, out _);
             // the safe bubble round the work bay: your ship in it is not fired on
-            if (flying && Plugin.EnemySafeZone.Value && InSafeZone(shipCenter)) flying = false;
+            SafeNow = false;
+            if (flying && Plugin.EnemySafeZone.Value && InSafeZone(shipCenter)) { flying = false; SafeNow = true; }
             var shipVelocity = flying ? FlightModel.PointVelocity(shipCenter) : Vector3.zero;
             // or you in your suit (PlayerDamage on, not seated): the same target, your body
             sSuitTarget = false;
             if (!FlightModel.Flying && !FlightSeat.Seated && Plugin.EnemyPlayerDamageOn.Value && Suit() is Collider suit && suit.gameObject.activeInHierarchy)
             {
                 var at = suit.bounds.center;
-                if (!(Plugin.EnemySafeZone.Value && InSafeZone(at)))
+                if (Plugin.EnemySafeZone.Value && InSafeZone(at)) SafeNow = true;
+                else
                 {
                     sSuitTarget = flying = true;
                     shipCenter = at;
@@ -370,7 +485,7 @@ namespace TheExpanse
             }
             Torpedo.FlyingPositions(sTorpedoes);
             float range = Mathf.Max(50f, Plugin.EnemyRange.Value);
-            float close = Mathf.Clamp(Plugin.EnemyCloseRange.Value, 0f, range);
+            float close = Mathf.Clamp(Plugin.EnemyCloseRange.Value, 0f, range), suitClose = Mathf.Clamp(Plugin.EnemySuitCloseRange.Value, 0f, range);
             float threatSeconds = Mathf.Max(0f, Plugin.EnemyThreatSeconds.Value);
             foreach (var e in sEnemies)
             {
@@ -379,6 +494,10 @@ namespace TheExpanse
                 var from = e.B.Holder.position;
                 // its own velocity (riding the Polaris or a ship), for how fast a target closes on it
                 var own = e.HasLast ? (from - e.LastPos) / dt : Vector3.zero;
+                // for the HUD: inside its close range of you (you can be fired on however slowly you come)
+                e.TrackingYou = false;
+                float closeYou = sSuitTarget ? suitClose : close;
+                e.CloseToYou = flying && (shipCenter - from).sqrMagnitude <= closeYou * closeYou;
                 e.LastPos = from; e.HasLast = true;
                 // the target: your ship, or a torpedo nearer than it, within reach
                 bool has = false;
@@ -397,11 +516,12 @@ namespace TheExpanse
                         target = t + v * flight; targetVelocity = v; best = (t - from).sqrMagnitude; has = true; torpedo = true;
                     }
                 if (!has) { e.HasAim = false; e.Due = 0f; continue; }
+                e.TrackingYou = !torpedo;
                 // the threat: how soon it would be on the turret at the speed it closes (ThreatSeconds of closing), or
                 // anything within CloseRange; a slow ship has to come close, a torpedo is a threat as soon as it is seen
                 float distance = Mathf.Sqrt(best);
                 float closing = distance > 1e-3f ? -Vector3.Dot(targetVelocity - own, (target - from) / distance) : 0f;
-                bool threat = distance <= Mathf.Max(close, closing * threatSeconds);
+                bool threat = distance <= Mathf.Max(!torpedo && sSuitTarget ? suitClose : close, closing * threatSeconds);
                 // the spread: tight on a target holding its bearing, wide on one crossing (its speed across the line of
                 // fire, ScatterMin degrees at rest up to ScatterMax at ScatterSpeed)
                 if (distance > 1e-3f)
@@ -437,6 +557,13 @@ namespace TheExpanse
                 e.Due += dt * Mathf.Max(0.5f, Plugin.EnemyFireRate.Value);
                 while (e.Due >= 1f) { e.Due -= 1f; Fire(e); }
                 if (e.B.Spinner != null) e.B.Spinner.Rotate(0f, 0f, 1500f * dt, Space.Self);
+            }
+            Tracked = Firing = 0;
+            foreach (var e in sEnemies)
+            {
+                if (e.Dead || e.B.Root == null || !e.B.Root.gameObject.activeInHierarchy) continue;
+                if (e.TrackingYou) Tracked++;
+                if (IsFiring(e)) Firing++;
             }
             Fly(dt);
         }
@@ -519,6 +646,7 @@ namespace TheExpanse
             var off = across * (Mathf.Tan(Mathf.Min(e.Spread, 60f) * Mathf.Deg2Rad) * CenterWeighted());
             var dir = (forward + off).normalized;
             sRounds.Add(new Round { Position = muzzle, Velocity = dir * MuzzleSpeed, Owner = e, Tracer = TakeTracer() });
+            e.FiredAt = Time.time;
         }
 
         static void Fly(float dt)
@@ -570,6 +698,7 @@ namespace TheExpanse
             if (sSuit != null && hit.collider == sSuit) { HitPlayer(r); return; }
             var part = hit.collider.GetComponentInParent<StructurePart>();
             if (part == null || !FlightModel.IsShipPart(part)) return;
+            NoteHit(part);
             try { ReactorFire.HeatPart(part, Mathf.Max(0f, Plugin.EnemyDamagePerRound.Value)); }
             catch (System.Exception ex) { Plugin.Log.LogWarning("[Enemies] hit damage failed: " + ex.Message); }
             WeaponSounds.ShipHit();
@@ -580,9 +709,72 @@ namespace TheExpanse
             }
         }
 
+        // ---- what a hit does to a part (a log for the first few hits on each kind of part) ----------------------
+        // Each logged hit: the part, whether it can take damage (a vitality controller), its integrity before, and again
+        // a second later (the game applies the change in its own systems): how much one round really took off.
+
+        sealed class HitCheck { internal StructurePart Part = null!; internal Entity Entity; internal float Before; internal float At; internal string Name = ""; }
+        static readonly Dictionary<string, int> sHitsLogged = new Dictionary<string, int>();
+        static readonly List<HitCheck> sHitChecks = new List<HitCheck>();
+        const int HitsLoggedPerKind = 3;
+
+        static string KindOf(StructurePart part)
+        {
+            var name = part.name;
+            int cut = name.IndexOfAny(new[] { ' ', '(' });
+            return cut > 0 ? name.Substring(0, cut) : name;
+        }
+
+        static void NoteHit(StructurePart part)
+        {
+            try
+            {
+                string kind = KindOf(part);
+                sHitsLogged.TryGetValue(kind, out int n);
+                if (n >= HitsLoggedPerKind) return;
+                sHitsLogged[kind] = n + 1;
+                var vitality = part.VitalityController;
+                var world = World.DefaultGameObjectInjectionWorld;
+                var entity = vitality != null && vitality.EntityBlueprintComponent != null ? vitality.EntityBlueprintComponent.Entity : Entity.Null;
+                string state = "no vitality controller (takes no damage)";
+                float before = float.NaN;
+                if (entity != Entity.Null && world != null && world.EntityManager.Exists(entity))
+                {
+                    var em = world.EntityManager;
+                    if (em.HasComponent<ObjectIntegrityComponent>(entity))
+                    {
+                        var oi = em.GetComponentData<ObjectIntegrityComponent>(entity);
+                        before = oi.Current;
+                        state = $"integrity {oi.Current:0.#} (min {oi.Min:0.#}, max {oi.Max:0.#})";
+                        sHitChecks.Add(new HitCheck { Part = part, Entity = entity, Before = oi.Current, At = Time.time + 1f, Name = part.name });
+                    }
+                    else state = "a vitality controller but no integrity";
+                }
+                Plugin.Log.LogInfo($"[Enemies] hit #{n + 1} on a '{kind}' ('{part.name}'): {state}; {Plugin.EnemyDamagePerRound.Value:0.#} heat damage.");
+            }
+            catch (System.Exception ex) { Plugin.Log.LogWarning("[Enemies] hit log: " + ex.Message); }
+        }
+
+        static void CheckHits()
+        {
+            if (sHitChecks.Count == 0) return;
+            var world = World.DefaultGameObjectInjectionWorld;
+            for (int i = sHitChecks.Count - 1; i >= 0; i--)
+            {
+                var h = sHitChecks[i];
+                if (Time.time < h.At) continue;
+                sHitChecks.RemoveAt(i);
+                if (world == null || !world.EntityManager.Exists(h.Entity) || !world.EntityManager.HasComponent<ObjectIntegrityComponent>(h.Entity))
+                { Plugin.Log.LogInfo($"[Enemies]   '{h.Name}' a second later: gone."); continue; }
+                float now = world.EntityManager.GetComponentData<ObjectIntegrityComponent>(h.Entity).Current;
+                Plugin.Log.LogInfo($"[Enemies]   '{h.Name}' a second later: integrity {now:0.#} ({now - h.Before:+0.#;-0.#;0} since the hit, more rounds included).");
+            }
+        }
+
         // ---- you, in your suit (PlayerDamage) --------------------------------------------------------------------
 
         static Collider? sSuit;
+        internal static bool IsEnemy(Collider c) => sByCollider.ContainsKey(c);
         static bool sSuitTarget, sWasSuitTarget;                    // this frame: you in your suit are the target (rounds can hit you)
         static float sNextSuitLook;
         static Unity.Entities.Entity sPlayerEntity;

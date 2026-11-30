@@ -379,6 +379,8 @@ namespace TheExpanse
                 var c = sHits[i].collider;
                 if (c == null) continue;
                 if (FlightSeat.PlayerCollider != null && c == FlightSeat.PlayerCollider) continue;
+                // the target itself (an enemy turret the aim assist picked: the aim point is its middle, inside it)
+                if (c == AimCollider || EnemyTurrets.IsEnemy(c)) return true;
                 if (c.name.StartsWith(t.Prefix, System.StringComparison.OrdinalIgnoreCase)) continue;
                 if (t.Placed && c.transform.IsChildOf(t.Frame)) continue;          // a placed turret's own base, drum, barrels
                 var part = c.GetComponentInParent<StructurePart>();

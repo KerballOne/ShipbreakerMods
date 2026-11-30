@@ -330,7 +330,7 @@ namespace TheExpanse
                     string skip = kind != TargetKind.Mover ? ""
                                 : OnPath(pair.Key) ? "flies a path"
                                 : Longest(pair.Value) < Plugin.EnemyMinShipSize.Value ? $"under {Plugin.EnemyMinShipSize.Value:0} m" : "";
-                    if (skip.Length == 0) { EnemyTurrets.SpawnAround(pair.Key, pair.Value, turrets, name, kind == TargetKind.Station, skins.TryGetValue(pair.Key, out var hull) ? hull : null); continue; }
+                    if (skip.Length == 0) { EnemyTurrets.SpawnAround(pair.Key, pair.Value, turrets, name, kind == TargetKind.Station, skins.TryGetValue(pair.Key, out var hull) ? hull : null, carrier: kind == TargetKind.Carrier); continue; }
                     var s = pair.Value.size;
                     Plugin.Log.LogInfo($"[Enemies] no turrets for '{pair.Key.name}': its box {s.x:0} x {s.y:0} x {s.z:0} m, {skip}.");
                 }

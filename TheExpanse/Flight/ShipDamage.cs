@@ -37,6 +37,7 @@ namespace TheExpanse
             sKnown.Clear();
             sNext = 0;
             sShown = "";
+            sTorn.Clear();
         }
 
         // From WeaponMounts' scan of the ship (the first sit, and after a rescan): its main-structure parts.
@@ -55,6 +56,7 @@ namespace TheExpanse
         // Every frame (LateUpdate): a slice of the parts checked while seated.
         internal static void Frame()
         {
+            if (sTorn.Count > 0) PushTorn();
             if (!FlightSeat.Seated || sEntries.Count == 0) return;
             var world = World.DefaultGameObjectInjectionWorld;
             if (world == null) return;
@@ -92,12 +94,56 @@ namespace TheExpanse
                         NameOf(e);
                         changed = true;
                         Plugin.Log.LogInfo($"[Damage] '{e.Name}' ({(e.Part != null ? e.Part.name : "gone")}) destroyed.");
+                        // destroyed but still there (the game's scrap): torn off the ship, all its joints broken
+                        if (e.Part != null && e.Entity != Entity.Null && em.Exists(e.Entity) && !em.HasComponent<PendingDestruction>(e.Entity)) TearOff(e.Part);
                         WeaponSounds.ShipPartDestroyed();
                     }
                     else e.Destroyed = true;            // gone before it was ever seen: not listed
                 }
             }
             if (changed) Build();
+        }
+
+        // A destroyed part torn off: all its joints broken the game's way (RemoveHierarchyJointsEvent, as a cut or a
+        // broken joint does: the game splits the ship's structure), then pushed away from the ship a few frames on, once
+        // it has its own body (whatever hung on it alone goes with it).
+        sealed class Torn { internal StructurePart Part = null!; internal int Frames; }
+        static readonly List<Torn> sTorn = new List<Torn>();
+        const float TearSpeed = 2.5f;
+
+        static void TearOff(StructurePart part)
+        {
+            try
+            {
+                using (var commands = new EntityCommandBuffer(Unity.Collections.Allocator.TempJob))
+                {
+                    Main.EventSystem.Post(RemoveHierarchyJointsEvent.GetEvent(part, commands));
+                    var world = World.DefaultGameObjectInjectionWorld;
+                    if (world != null) commands.Playback(world.EntityManager);
+                }
+                sTorn.Add(new Torn { Part = part });
+                Plugin.Log.LogInfo($"[Damage] '{part.name}' torn off the ship.");
+            }
+            catch (System.Exception ex) { Plugin.Log.LogWarning($"[Damage] tearing '{part.name}' off failed: {ex.Message}"); }
+        }
+
+        // the push: a few frames after the tear, away from the ship's middle, on top of the ship's own motion there
+        static void PushTorn()
+        {
+            for (int i = sTorn.Count - 1; i >= 0; i--)
+            {
+                var t = sTorn[i];
+                if (t.Part == null) { sTorn.RemoveAt(i); continue; }
+                if (++t.Frames < 4) continue;
+                sTorn.RemoveAt(i);
+                var body = t.Part.GetComponentInParent<Rigidbody>();
+                if (body == null || body.isKinematic) continue;
+                var middle = FlightModel.Frame != null ? FlightModel.Frame.position : body.worldCenterOfMass;
+                var away = body.worldCenterOfMass - middle;
+                away = away.sqrMagnitude > 1e-4f ? away.normalized : Random.onUnitSphere;
+                body.velocity = FlightModel.PointVelocity(body.worldCenterOfMass) + away * TearSpeed;
+                body.angularVelocity = Random.insideUnitSphere * 0.6f;
+            }
         }
 
         static void NameOf(Entry e)
