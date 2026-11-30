@@ -80,9 +80,9 @@ Sit in any command chair on the ship (near it, press Interact) and you are at th
 
 **Weapons** (pick them on the weapon wheel; they fire with the left mouse button / RT; holding the right mouse button / View to look around never fires):
 
-- **PDC** (point defense cannons): the mouse / right stick moves a red reticle and the ship holds its attitude. Each of the six turrets turns its truss, body and barrel onto the point under the reticle, but only while it can see it. A square per turret sits around the reticle where the turret is on the ship (dorsal above, ventral below, port left, starboard right): bright when on target, dimmer while turning, faint when it can't see the point. Hold to fire tracers: rounds carry the ship's speed, spark where they hit, and heat what they hit. A cannon heats up as it fires: after 4 seconds without a break its square flashes, and at 6 seconds it overheats (fast flashing) and is out for 6 seconds. Let go while it flashes and it needs 2 seconds to cool; shorter bursts cost nothing.
-- **TORP** (torpedoes): both tube doors open when selected. A purple box cursor, with two rows of segments for the torpedoes left in the top and bottom tubes. Each press launches one, locked on the point under the cursor, from the tube on the target's side: it eases out on its thrusters, burns clear, turns, lights its blue drive and flies there (round the ship when the target is behind it), then explodes the way the game's own explosives do. The torpedo last in that tube's tray disappears; when the tray is empty, the one in the tube goes.
-- **RAIL** (rail gun): the flight controls stay; a blue sight marks what the nose points at. Hold to charge (CHARGING), and when FIRE flashes, let go: the rail gate's flash at the muzzle, then its beam along the nose. The slug goes through up to four parts; each shot pushes the ship back a little. It reloads in five seconds (RELOADING), then shows READY.
+- **PDC** (point defense cannons): the mouse / right stick moves an orange reticle and the ship holds its attitude; its dot turns red when there is a target under it. With **PDC Aim Assist** (on by default) an enemy turret inside the ring is the target. Each of the six turrets turns its truss, body and barrel onto the point under the reticle, but only while it can see it. A square per turret sits around the reticle where the turret is on the ship (dorsal above, ventral below, port left, starboard right): bright when on target, dimmer while turning, faint when it can't see the point. Hold to fire tracers: rounds carry the ship's speed, spark where they hit, and heat what they hit. A cannon heats up as it fires: after 4 seconds without a break its square flashes, and at 6 seconds it overheats (fast flashing) and is out for 6 seconds. Let go while it flashes and it needs 2 seconds to cool; shorter bursts cost nothing.
+- **TORP** (torpedoes): both tube doors open when selected. A purple box cursor, with two rows of segments for the torpedoes left in the top and bottom tubes; its dot turns red and the distance shows when anything is inside the box. Each press launches one, locked on what is in the box, from the tube on the target's side: it eases out of the tube, strafes on its thrusters away from the hull and toward the target while it turns, lights its bright blue drive and heads for the point it was fired at; after 5 seconds its own guidance takes over and leads a moving target (round the ship when the target is behind it), then it explodes the way the game's own explosives do. The torpedo last in that tube's tray disappears; when the tray is empty, the one in the tube goes.
+- **RAIL** (rail gun): the flight controls stay; a blue sight marks what the nose points at, its dot red when the shot's line meets something. Hold to charge (CHARGING), and when FIRE flashes, let go: the rail gate's flash at the muzzle, then its beam along the nose. The slug goes through up to four parts; each shot pushes the ship back a little. It reloads in five seconds (RELOADING), then shows READY.
 
 **Ammunition.** Every weapon fires only while the ship still has what feeds it:
 
@@ -115,6 +115,18 @@ The Polaris and the ships at the village can be shot apart too. On the Polaris o
 
 The stations are back at the next level load. Tunable in **[Stations]**.
 
+**Enemy turrets.** Small PDC turrets (dark, with a red slot) defend the targets: four in a tight diamond floating off each salvage station's face toward the bay, eight on the Polaris's hull like a battleship's (three along each side, one on top, one under, flying with it), and one on each big village ship. One hit of anything destroys one, and it may spill loot.
+
+- They track your ship, or your torpedoes, within 1.8 km and fire on a threat: anything within 800 m (300 m for you in your suit), or something closing fast enough to reach them within 10 seconds. A torpedo is fair game 5 seconds after launch; they lead it.
+- Their aim is poor: they lag behind your ship, and their rounds scatter 1 degree on a target coming straight in, up to 10 degrees on one crossing fast, most near the middle. They fire in 4-second bursts with 3-second holds to cool, and stop firing at your ship 2 minutes after first hitting it (torpedoes and you in your suit stay fair game).
+- Each round heats the part of your ship it hits; a destroyed part is torn off and drifts away. In your suit (Player Damage, on by default) each round takes 4 % of your health, with a red flash, sparks, a body impact and a grunt.
+- Within 250 m of the work bay you are safe.
+- On the HUD: a red hexagon on each, dim while idle, solid while its gun is on you, blinking while it fires, its distance bright once you are inside its close range; a line over the damage list, `ENEMY TURRETS: 3 TRACKED | 1 FIRING`, or a green `SAFE ZONE`.
+
+**Damage list.** Top left on the HUD: your ship's parts that are damaged or lost, newest first, one line per part name with their average integrity and how many are lost.
+
+Enemy Turrets, Player Damage and Damage per Round are in the mod's tab in Options; the rest is in **[Weapons - Enemy]**.
+
 **A working ship.** The ship flies only with what it had when it spawned (`[Flight] RequireWorkingShip`, on by default):
 
 - **No power** (its generators, or the reactor's electricity on ships without them): nothing works.
@@ -141,7 +153,8 @@ A red line on the HUD says what is out. So fly first and salvage after: shutting
 - **Alt+1**: an RCS thruster block at each charge (jets fire with the side thrusters and turning).
 - **Alt+2**: a drive plume at each charge, sized to the face it sits on (replaces the drives set before).
 - **Alt+3**: a seat where you stand, facing where you look. With no seat set, the command chairs are used.
-- **Alt+Backspace**: remove the block, drive or seat you aim at.
+- **Alt+4**: a PDC turret at each charge, for ships without PDCs of their own: the octagonal stock-style base turns, the six-barrel gun raises out of its slot, 10,000 rounds shared, power needed. Size `pdcSize` in `ships.json`.
+- **Alt+Backspace**: remove the block, drive, PDC turret or seat you aim at.
 
 The fittings are saved per ship class in `ships.json` next to the mod's DLL (hand-editable: `rcsSize`, `noBlocks` / `noBlock` for jets straight out of the hull) and come back on every ship of that class, resumed saves included. A ship with no drive set keeps its own (the MCRN Corvette's plume). Turn Setup Mode off to fly.
 
@@ -221,7 +234,17 @@ Saving the file while the game is running applies the change within a second.
 **[Weapons]** (the main ones; the rest are explained in the settings file)
 - **PdcWarnSeconds** (4), **PdcOverheatSeconds** (6), **PdcOverheatCooldown** (6), **PdcCooldown** (2): a PDC's square flashes after this long firing without a break, it overheats at this long (0 = never) and is out this long; stopped while flashing, it cools this long.
 
+- **PdcAimAssist** (true): an enemy turret inside the PDC reticle is the target.
+
+**[Weapons - Enemy]** (the main ones; the rest are explained in the settings file)
+- **Turrets** (true), **PlayerDamage** (true), **PlayerDamagePerRound** (4), **DamagePerRound** (25): the enemy turrets, whether they fire at you in your suit and how much of your health a round takes, and the heat a round does to your ship.
+- **StationTurrets** (4), **StationStandoff** (40), **StationSpacing** (25), **PolarisTurrets** (8), **ShipTurrets** (1), **MinShipSize** (40): how many where, and how a station's diamond sits.
+- **TrackingRange** (1800), **CloseRange** (800), **SuitCloseRange** (300), **ThreatSeconds** (10), **TorpedoDelay** (5): when they follow and when they fire.
+- **ScatterMin** (1), **ScatterMax** (10), **ScatterSpeed** (40), **ShipTrackingLag** (0.7), **TorpedoTrackingLag** (0), **TurnRate** (25): how poorly they aim.
+- **BurstSeconds** (4), **HoldSeconds** (3), **BurstAfterHit** (120), **SafeZone** (true), **SafeRadius** (250): bursts, how long they keep firing at your ship after hitting it, and the safe bubble round the bay.
+
 **[Sounds]**
+- **PlayerHit**, **PlayerGrunt**: the sounds when a round hits you in your suit.
 - **WeaponSounds** (true), **WeaponVolume** (1): the weapon sounds, and how loud.
 - **PdcShot**, **PdcBurst**, **PdcMotor**, **PdcEmpty**, **TorpedoEject**, **RailGunCharge**, **RailGunFire**, **RailGunReload**, **RailGunLoad**, **RailGunReady**, **RailGunNoSlugs**: the sound for each moment. Each is a list, separated by commas, of game sound event names, or of single recordings written `name:number` (add `:seconds` to cut one off, or to repeat it in the settings that run for as long as something lasts). Empty = silent.
 - **Parameters**: game sound parameters set on the weapons' sound source (`name=value`). Some recordings are silent unless the parameter that drives their volume is up.

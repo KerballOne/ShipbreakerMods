@@ -9,6 +9,18 @@ The [Flight] FlipKey setting is gone: flip and burn is a row in FLIGHT.
 Attitude hold shows as a lock beside the turn rate instead of HOLD / FREE.
 A piece pulled off the ship and pushed away no longer follows the ship when you sit down.
 The MagBoots mod's HUD is hidden while you are seated.
+Enemy PDC turrets defend the targets: a diamond of four off each salvage station toward the bay, eight on the Polaris's hull (three a side, one on top, one under), one on each big village ship. One hit destroys one, and it may spill loot.
+Enemy turrets track your ship and torpedoes within 1.8 km and fire on a threat: within 800 m, or closing fast. Poor aim: they lag your ship and scatter wider on a crossing target. Bursts of 4 seconds with 3-second holds.
+Enemy turrets fire at you in your suit too (within 300 m): each round takes 4 % of your health, with a red flash, sparks, a body impact and a grunt. Player Damage turns it off.
+A 250 m safe zone around the work bay.
+Turret hexes on the HUD: dim while idle, solid while tracking you, blinking while firing; ENEMY TURRETS: 3 TRACKED | 1 FIRING, or SAFE ZONE.
+Damage list on the HUD: your ship's damaged and lost parts, one line per part name.
+A destroyed part of your ship is torn off and drifts away.
+Torpedoes strafe off the hull while turning, light a brighter drive, head for the point fired at, then guide onto a moving target and lead it.
+The torpedo box locks on anything inside it; the sights' dots turn red on a target; the PDC reticle is orange.
+PDC aim assist (on by default) targets an enemy turret inside the reticle.
+Setup Mode Alt+4 places PDC turrets on ships without their own: 10,000 rounds shared, power needed.
+New rows in the mod's options tab: PDC Aim Assist, Enemy Turrets, Player Damage, Damage per Round.
 
 0.8.2
 Weapon sounds from the game's own recordings, heard through the hull: PDC motors, bursts and a dry click when empty; the torpedo tube cycling; the rail gun's warm-up, shot, wind-down, reload and ready tick.
