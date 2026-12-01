@@ -174,7 +174,7 @@ namespace TheExpanse
         internal static ConfigEntry<UnityEngine.Vector3> TowingWorkView = null!;
         internal static ConfigEntry<float> TowingWorkPitch = null!;
         internal static ConfigEntry<UnityEngine.Vector3> TowingGrappleView = null!;
-        internal static ConfigEntry<float> TowingGrapplePitch = null!, TowingLegSpread = null!, TowingLegAft = null!, TowingLegMaxAngle = null!, TowingLegDown = null!, TowingGrapplerSplay = null!, TowingToolInset = null!, TowingGrappleReticleScale = null!;
+        internal static ConfigEntry<float> TowingGrapplePitch = null!, TowingLegSpread = null!, TowingLegAft = null!, TowingLegMaxAngle = null!, TowingLegDown = null!, TowingGrapplerSplay = null!, TowingToolInset = null!, TowingGrappleReticleScale = null!, TowingGrappleDamping = null!;
         internal static ConfigEntry<bool> TowingLights = null!;
         internal static ConfigEntry<float> TowingHeadlightLumens = null!, TowingFloodLumens = null!, TowingArmSpeed = null!, TowingArmMaxAngle = null!, TowingToolScale = null!, TowingToolFit = null!, TowingLampScale = null!,
             TowingCutterRange = null!,
@@ -439,7 +439,7 @@ namespace TheExpanse
 
             FlightControl = Config.Bind("Flight", "FlightControl", true,
                 "Fly the ship: near any command chair, press Interact to sit at the controls, and Interact again to get up. " +
-                "V (D-pad right) switches between the outside, nose and seat views; hold the right mouse button or the Back button " +
+                "V (RB) switches between the outside, nose and seat views; hold the right mouse button or the Back button " +
                 "to look around and zoom. The controls are in the README.");
             FlightHints = Config.Bind("Flight", "KeyHints", true,
                 "While flying, show which key or button does what for the current mode, in the suit HUD's own prompt style, bottom left.");
@@ -723,6 +723,9 @@ namespace TheExpanse
                 "How much wider apart the truck's legs are set than modelled, each, in the truck model's units (1 = 2 m). Applies when the truck is built.");
             TowingLegAft = Config.Bind("Towing", "LegAft", 2.5f,
                 "How much further aft (toward the tail) the truck's legs are set than modelled, in the truck model's units. Applies when the truck is built.");
+            TowingGrappleDamping = Config.Bind("Towing", "GrappleDamping", 1.5f,
+                "How fast a load on the truck's grapple beam stops bouncing and swinging against the truck, per second " +
+                "(0: the stock beam's spring alone; higher: stiffer, less springy).");
             TowingGrappleReticleScale = Config.Bind("Towing", "GrappleReticleScale", 1.3f,
                 "How much larger the suit's grapple crosshair is drawn while working the truck's grapplers (1: as the suit's).");
             TowingToolInset = Config.Bind("Towing", "ToolInset", 0.25f,
@@ -901,9 +904,9 @@ namespace TheExpanse
             catch (Exception ex) { Log.LogError($"MagBootsGuard.Tick failed: {ex}"); }
             try { DeckBoots.Tick(); }
             catch (Exception ex) { Log.LogError($"DeckBoots.Tick failed: {ex}"); }
-            try { FlightSeat.Tick(); }
+            try { FlightSeat.Tick(); FlightScanner.Tick(); }
             catch (Exception ex) { Log.LogError("[Flight] " + ex); }
-            try { TowingToggleUI.Tick(); TowTruck.Tick(); TowTools.Tick(); TowGrapple.Tick(); TowCutLevels.Tick(); }
+            try { TowingToggleUI.Tick(); TowTruck.Tick(); TowTools.Tick(); TowGrapple.Tick(); TowCutLevels.Tick(); TowSafety.Tick(); }
             catch (Exception ex) { Log.LogError("[Towing] " + ex); }
             // Wait for the editor to finish writing before reading the file.
             if (sSettingsFileChanged)
@@ -959,7 +962,7 @@ namespace TheExpanse
             // after the ship's frame is smoothed for this frame: the background is placed from it
             try { TheExpanse.SpaceLimits.LateTick(); }
             catch (Exception ex) { Log.LogError("[Space] " + ex); }
-            try { FlightCamera.Frame(); }
+            try { FlightCamera.Frame(); FlightScanner.Frame(); FlightHud.AfterCamera(); }
             catch (Exception ex) { Log.LogError("[Flight] " + ex); }
         }
 

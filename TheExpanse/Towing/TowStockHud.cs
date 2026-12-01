@@ -37,6 +37,8 @@ namespace TheExpanse
 
         internal static bool CuttersReady => sScalpelHud != null && sSawHud != null;
         internal static bool GrappleReady => sGrapple != null;
+        // the suit grapple crosshair's own state: Nothing, HookableInRange, HookableOutOfRange, NotHookable
+        internal static string GrappleState => sGrapple != null ? fGrappleState?.GetValue(sGrapple)?.ToString() ?? "" : "";
 
         internal static void Reset()
         {
@@ -46,6 +48,10 @@ namespace TheExpanse
             sDriving = sDriveFailed = false; sNextTry = 0f;
             PutGrappleBack();
             sGrapple = null;
+            InfoBack();
+            sInfo = null;
+            if (sInfoCopy != null) Object.Destroy(sInfoCopy.gameObject);
+            sInfoCopy = null;
         }
 
         // ---- the cutters' HUD clones ----------------------------------------------------------------------------------------
@@ -146,13 +152,16 @@ namespace TheExpanse
         {
             bool cutters = TowCutter.Active;
             if (cutters) EnsureCutters();
-            Place(sScalpelHud, sScalpelBase, cutters, TowCutter.Scalpel);
-            Place(sSawHud, sSawBase, cutters, TowCutter.Saw);
+            Place(sScalpelHud, sScalpelBase, cutters && TowCutter.ScalpelInUse, TowCutter.Scalpel);
+            Place(sSawHud, sSawBase, cutters && !TowCutter.ScalpelInUse, TowCutter.Saw);
             Grapple();
+            InfoCopy();
         }
 
         static readonly FieldInfo? fCenter = AccessTools.Field(typeof(CuttingUIController), "m_AimedCenterReticleIcon");
 
+        // the cutter in use's clone: where its beam meets what it will cut (the scalpel's snapped target, the saw's hit),
+        // as the suit's reticle snaps onto it; with nothing there, at the aim cursor
         static void Place(CuttingUIController? copy, Vector3 home, bool on, TowCutter.Beam beam)
         {
             if (copy == null) return;
@@ -164,7 +173,8 @@ namespace TheExpanse
                 if (g.transform == copy.transform) g.ignoreParentGroups = true;
                 if (g.alpha < 1f) g.alpha = 1f;
             }
-            if ((beam.End - beam.From).sqrMagnitude < 0.01f || !Project(beam.End, out var p)) return;
+            Vector3 p;
+            if (!(beam.Hit && Project(beam.End, out p)) && !Project(Pdc.AimPoint, out p)) return;
             Vector2 center = LynxCameraController.ScreenCenter;
             copy.transform.position = home + new Vector3(p.x - center.x, p.y - center.y, 0f);
         }
@@ -213,6 +223,168 @@ namespace TheExpanse
                 else { sGrappleGroup.ignoreParentGroups = sGrappleGroupIgnored; sGrappleGroup.alpha = sGrappleGroupAlpha; }
             }
             sGrappleGroup = null;
+        }
+
+        // ---- the part's info (the suit's own panel: name, mass, value, cut level) ---------------------------------------------
+
+        // In CUTTER and GRAPPLE modes the suit HUD's part info panel (ObjectInfoUIController, run by its own code) is shown
+        // through the suit HUD's fade. GRAPPLE: stock fills it from what the grapple aims at (from the legs). CUTTER: stock
+        // fills it from the grapple's aim too, which is not out; there it is what is under the aim cursor instead.
+        static readonly MethodInfo? mSetPart = AccessTools.Method(typeof(ObjectInfoUIController), "SetCurrentPart");
+        static readonly MethodInfo? mResetPart = AccessTools.Method(typeof(ObjectInfoUIController), "ResetCurrentPart");
+        static ObjectInfoUIController? sInfo;
+        static CanvasGroup? sInfoGroup;
+        static bool sInfoShown, sInfoGroupAdded, sInfoGroupIgnored, sInfoLogged;
+        static float sInfoGroupAlpha;
+
+        internal static bool InfoOn => (TowCutter.Active || (TowGrapple.InMode && !WeaponWheel.Open)) && !FlightScanner.On;
+
+        // Shown through the fade, the suit's own panel drew nothing (as the cutter HUDs before): so a clone of it, scripts and
+        // all, on the flight HUD's canvas, at the same place on the screen. Its own code fills it; the suit's grapple, scanner
+        // and interaction it reads are handed to it (stock hands them over as they start, before the clone was made).
+        static ObjectInfoUIController? sInfoCopy;
+        static float sInfoNextTry;
+        static readonly string[] InfoRefs = { "mGrapplingHook", "mScanner", "mInteractController", "mCurrentEquipment" };
+
+        static void InfoCopy()
+        {
+            bool on = InfoOn;
+            if (sInfoCopy == null)
+            {
+                if (!on || Time.unscaledTime < sInfoNextTry) return;
+                sInfoNextTry = Time.unscaledTime + 2f;
+                ObjectInfoUIController? stock = null;
+                foreach (var c in Resources.FindObjectsOfTypeAll<ObjectInfoUIController>())
+                    if (c != null && c.gameObject.scene.IsValid() && !c.name.StartsWith("TheExpanse_")) { stock = c; break; }
+                if (stock == null || FlightHud.CanvasTransform == null) return;
+                var go = Object.Instantiate(stock.gameObject, stock.transform.parent, false);
+                go.name = "TheExpanse_PartInfo";
+                // the suit's helmet HUD is drawn by its own camera (its units are not the screen's: kept as they were, the
+                // clone came out scale 0, off the screen): put where and as large as the suit's panel shows on the screen
+                ScreenPlace(stock.transform as RectTransform, go.transform as RectTransform);
+                var copy = go.GetComponent<ObjectInfoUIController>();
+                if (copy == null) { Object.Destroy(go); return; }
+                var handed = new List<string>();
+                foreach (var f in InfoRefs)
+                {
+                    var field = AccessTools.Field(typeof(ObjectInfoUIController), f);
+                    if (field == null) continue;
+                    field.SetValue(copy, field.GetValue(stock));
+                    handed.Add($"{f} {(field.GetValue(copy) == null ? "none" : "set")}");
+                }
+                // its parts kept outside its own object in the suit's HUD: cloned into it (as the cutter HUD's)
+                var outside = new List<string>();
+                foreach (var f in InfoParts)
+                {
+                    var field = AccessTools.Field(typeof(ObjectInfoUIController), f);
+                    var value = field?.GetValue(copy) as Object;
+                    var t = value is Component c ? c.transform : value is GameObject g ? g.transform : null;
+                    if (field == null || t == null || t.IsChildOf(go.transform)) continue;
+                    var dup = Object.Instantiate(t.gameObject, go.transform, true);
+                    field.SetValue(copy, value is GameObject ? (object)dup : dup.GetComponent(value!.GetType()));
+                    outside.Add(f);
+                }
+                Plugin.Log.LogInfo($"[Towing] part info: parts brought in from outside the panel: {(outside.Count == 0 ? "none" : string.Join(", ", outside))}.");
+                SeeThrough(go);
+                sInfoCopy = copy;
+                Plugin.Log.LogInfo($"[Towing] part info: the suit's panel cloned onto the flight HUD (stock '{stock.name}', active {stock.gameObject.activeInHierarchy}); handed over: {string.Join(", ", handed)}.");
+            }
+            if (sInfoCopy.gameObject.activeSelf != on) sInfoCopy.gameObject.SetActive(on);
+            if (!on) return;
+            // shown through the suit HUD's fade, all of it (its inner groups may have been faded with the suit's HUD)
+            foreach (var g in sInfoCopy.GetComponentsInChildren<CanvasGroup>(true))
+            {
+                if (g.transform == sInfoCopy.transform) g.ignoreParentGroups = true;
+                if (g.alpha < 1f) g.alpha = 1f;
+            }
+        }
+
+        // A copy of a piece of the suit's HUD onto the flight HUD (screen overlay): at the screen point and the size the
+        // suit's piece is shown at (through its own canvas's camera); half way up the left of the middle if that fails.
+        static void ScreenPlace(RectTransform? stock, RectTransform? copy)
+        {
+            if (copy == null) return;
+            var canvas = FlightHud.CanvasTransform;
+            copy.SetParent(canvas, false);
+            var flight = canvas != null ? canvas.GetComponentInParent<Canvas>() : null;
+            float factor = flight != null && flight.scaleFactor > 0f ? flight.scaleFactor : 1f;
+            var theirs = stock != null ? stock.GetComponentInParent<Canvas>()?.rootCanvas : null;
+            Camera? cam = theirs == null || theirs.renderMode == RenderMode.ScreenSpaceOverlay ? null : (theirs.worldCamera != null ? theirs.worldCamera : Camera.main);
+            bool placed = false;
+            if (stock != null && stock.rect.height > 0f)
+            {
+                var corners = new Vector3[4];
+                stock.GetWorldCorners(corners);
+                Vector2 low = RectTransformUtility.WorldToScreenPoint(cam, corners[0]), high = RectTransformUtility.WorldToScreenPoint(cam, corners[1]);
+                Vector2 pivot = RectTransformUtility.WorldToScreenPoint(cam, stock.position);
+                float pixels = Mathf.Abs(high.y - low.y);
+                if (pixels > 1f && pivot.x > -Screen.width && pivot.x < 2f * Screen.width && pivot.y > -Screen.height && pivot.y < 2f * Screen.height)
+                {
+                    copy.localScale = Vector3.one * (pixels / (stock.rect.height * factor));
+                    copy.position = new Vector3(pivot.x, pivot.y, 0f);
+                    placed = true;
+                }
+                Plugin.Log.LogInfo($"[Towing] part info: the suit's panel is on its canvas '{theirs?.name}' ({theirs?.renderMode}, camera '{(cam != null ? cam.name : "-")}') " +
+                                   $"at screen {pivot}, {pixels:0} px high ({stock.rect.height:0} units); the copy {(placed ? $"put there, scale {copy.localScale.x:0.###}" : "put at the fallback place")}.");
+            }
+            if (!placed)
+            {
+                copy.localScale = Vector3.one;
+                copy.position = new Vector3(Screen.width * 0.3f, Screen.height * 0.55f, 0f);
+            }
+        }
+        static readonly string[] InfoParts = { "m_NameLabel", "m_MassLabel", "m_MassIcon", "m_ValueLabel", "m_CutLevelUIController", "m_BoarderContainer", "m_HealthBar" };
+
+        static void Info()
+        {
+            if (!InfoOn || !FlightCamera.HudHidden) { InfoBack(); return; }
+            if (sInfo == null) sInfo = Object.FindObjectOfType<ObjectInfoUIController>();
+            if (sInfo == null || sInfoShown) return;
+            sInfoGroup = sInfo.GetComponent<CanvasGroup>();
+            sInfoGroupAdded = sInfoGroup == null;
+            if (sInfoGroup == null) sInfoGroup = sInfo.gameObject.AddComponent<CanvasGroup>();
+            sInfoGroupIgnored = sInfoGroup.ignoreParentGroups; sInfoGroupAlpha = sInfoGroup.alpha;
+            sInfoGroup.ignoreParentGroups = true; sInfoGroup.alpha = 1f;
+            sInfoShown = true;
+            if (!sInfoLogged)
+            {
+                sInfoLogged = true;
+                var path = sInfo.transform.name;
+                for (var p = sInfo.transform.parent; p != null; p = p.parent) path = p.name + "/" + path;
+                Plugin.Log.LogInfo($"[Towing] the suit's part info panel '{path}' shown through the suit HUD's fade.");
+            }
+        }
+
+        static void InfoBack()
+        {
+            if (!sInfoShown) return;
+            sInfoShown = false;
+            if (sInfoGroup != null)
+            {
+                if (sInfoGroupAdded) Object.Destroy(sInfoGroup);
+                else { sInfoGroup.ignoreParentGroups = sInfoGroupIgnored; sInfoGroup.alpha = sInfoGroupAlpha; }
+            }
+            sInfoGroup = null;
+        }
+
+        // CUTTER mode: the part under the aim cursor, in place of stock's grapple aim
+        [HarmonyPatch(typeof(ObjectInfoUIController), "HandleGrapplingHookInfo")]
+        static class InfoFromCursor
+        {
+            static bool Prefix(ObjectInfoUIController __instance)
+            {
+                if (!TowCutter.Active) return true;
+                var part = Pdc.AimHit && Pdc.AimCollider != null ? Pdc.AimCollider.GetComponentInParent<StructurePart>() : null;
+                if (part != null && !part.StructurePartAsset.Data.DisplaysInfo) part = null;
+                var current = __instance.GetCurrentStructurePart();
+                try
+                {
+                    if (part != null && part != current) mSetPart?.Invoke(__instance, new object[] { part });
+                    else if (part == null && current != null) mResetPart?.Invoke(__instance, null);
+                }
+                catch (System.Exception e) { Plugin.Log.LogWarning($"[Towing] part info: {e.InnerException?.Message ?? e.Message}"); }
+                return false;
+            }
         }
 
         // ---- stock hooks ----------------------------------------------------------------------------------------------------

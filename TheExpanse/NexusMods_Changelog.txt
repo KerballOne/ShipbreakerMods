@@ -2,6 +2,20 @@ Changelog for the TheExpanse page on NexusMods. One block per version: the first
 enter, the lines under it are the changelog lines.
 
 
+0.8.4
+Towing (FreePlay): tick Towing on the ship selection screen (T / D-pad up). The ship spawns outside the bay and the Space Tow Truck waits behind the Master Jack: cut the ship apart and drag the pieces into the bay through hostile space. Only the truck can be flown.
+The truck's arms carry the suit's own cutters: the scalpel (left mouse / RT) and the saw (right mouse / LT, G / D-pad right turns its cut), with the suit's own reticles, aimed from a cutters view.
+The truck's legs carry the suit's own grapple, aimed from a grapplers view: it tows what it holds (up to 2,000 t), with the suit's own crosshair; B / LB lets go.
+Every piece of the towed ship over 5 t gets a marker: the heaviest by the ship's name, the others numbered.
+Key hints while flying, in the suit HUD's prompt style with the game's key and button pictures: flying bottom left, the seat, view and weapons bottom right with the selected weapon's own inputs; a down triangle under a button means hold it. Control Hints in Options > Controls turns them off.
+Invert Flight and Invert Aim in Options > Controls, under the game's Invert Y.
+The weapon wheel is the suit's own, drawn over the flight views: RAIL at the top, TORP right, HELM at the bottom, PDC left.
+Looking around on the controller is the Back button alone (not any menu button).
+The flight HUD hides while the game is paused.
+Setup mode: seats show as markers, the one Alt+Backspace would take lit; the setup keys work with the ship stopped anywhere; Alt+1-4 no longer switch the suit's tools.
+PDC aim assist fires on the locked enemy turret (the enemy's own ship no longer blocks the shot).
+The enemy turrets line is white, with TRACKED in yellow and FIRING in red.
+
 0.8.3
 Every flight input can be changed in Options > Controls > FLIGHT, a category laid out like the game's own: key, second key and controller button, with the game's button pictures, Save, Discard and Reset to Defaults.
 Roll and brake default to the suit's: Q and E / the stick clicks; both together brake. The bumpers no longer roll by default (set them in FLIGHT if you prefer them).

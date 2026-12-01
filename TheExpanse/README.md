@@ -73,12 +73,18 @@ Sit in any command chair on the ship (near it, press Interact) and you are at th
 - **Brake** (thrusters against the drift): Left Ctrl, or Q and E together / both stick clicks together, as on the suit.
 - **Hold attitude** (thrusters stop any spin you did not ask for): T / D-pad up, on by default.
 - **Flip and burn:** G / D-pad left. The ship turns tail-first, burns down to a crawl and stops on its thrusters. Press again, or touch the throttle, to cancel.
-- **Weapon wheel:** hold R / Y, point at a slice, let go (as the suit's tool wheel), or press 1-4: HELM, PDC, TORP, RAIL.
-- **Views:** V / D-pad right: outside, nose, seat. Outside, hold the right mouse button / View button to orbit and zoom. The nose view opens zoomed in 2x; hold the right mouse button + wheel / View + triggers to zoom it (up to 8x).
+- **Weapon wheel:** hold R / Y, point at a slice, let go (as the suit's tool wheel), or press 1-4: HELM, PDC, TORP, RAIL. The wheel is the suit's own, drawn over the flight views: RAIL at the top, TORP right, HELM at the bottom, PDC left.
+- **Views:** V / RB: outside, nose, seat. Outside, hold the right mouse button / Back button to orbit and zoom. The nose view opens zoomed in 2x; hold the right mouse button + wheel / Back + triggers to zoom it (up to 8x).
+
+**Key hints.** While you fly, the inputs show in the suit HUD's own prompt style, with the game's key and button pictures for the keyboard or the controller (whichever you used last), and follow your bindings: flying bottom left (throttle, cut throttle, brake, roll, pitch / yaw, RCS thrust, hold attitude, flip and burn), the seat, view and weapon wheel bottom right, with the selected weapon's own inputs on top. A small down triangle under a button means hold it. Turn them off with **Control Hints** in **Options > Controls**.
+
+**Invert.** **Options > Controls** has **Invert Flight** (pitching the ship) and **Invert Aim** (the PDC reticle) under the game's Invert Y; each follows Invert Y until you set it.
+
+The flight HUD hides while the game is paused.
 
 **Changing the controls.** Every flight input has a row in **Options > Controls > FLIGHT**, next to the game's own categories, laid out like them: a key, a second key and a controller button, with the game's key and button pictures. Select a slot and hold the new key or button for a second; a short press of Esc (B) cancels, Backspace or Delete clears the slot. As on the suit, the brake has a second row (Simultaneous Button Only): with something in it, that input and the brake's own in the same column brake only when held together. Changes are kept with the screen's Save, dropped with Discard, and Reset to Defaults puts the flight inputs back too.
 
-**Weapons** (pick them on the weapon wheel; they fire with the left mouse button / RT; holding the right mouse button / View to look around never fires):
+**Weapons** (pick them on the weapon wheel; they fire with the left mouse button / RT; holding the right mouse button / Back to look around never fires):
 
 - **PDC** (point defense cannons): the mouse / right stick moves an orange reticle and the ship holds its attitude; its dot turns red when there is a target under it. With **PDC Aim Assist** (on by default) an enemy turret inside the ring is the target. Each of the six turrets turns its truss, body and barrel onto the point under the reticle, but only while it can see it. A square per turret sits around the reticle where the turret is on the ship (dorsal above, ventral below, port left, starboard right): bright when on target, dimmer while turning, faint when it can't see the point. Hold to fire tracers: rounds carry the ship's speed, spark where they hit, and heat what they hit. A cannon heats up as it fires: after 4 seconds without a break its square flashes, and at 6 seconds it overheats (fast flashing) and is out for 6 seconds. Let go while it flashes and it needs 2 seconds to cool; shorter bursts cost nothing.
 - **TORP** (torpedoes): both tube doors open when selected. A purple box cursor, with two rows of segments for the torpedoes left in the top and bottom tubes; its dot turns red and the distance shows when anything is inside the box. Each press launches one, locked on what is in the box, from the tube on the target's side: it eases out of the tube, strafes on its thrusters away from the hull and toward the target while it turns, lights its bright blue drive and heads for the point it was fired at; after 5 seconds its own guidance takes over and leads a moving target (round the ship when the target is behind it), then it explodes the way the game's own explosives do. The torpedo last in that tube's tray disappears; when the tray is empty, the one in the tube goes.
@@ -154,11 +160,22 @@ A red line on the HUD says what is out. So fly first and salvage after: shutting
 - **Alt+2**: a drive plume at each charge, sized to the face it sits on (replaces the drives set before).
 - **Alt+3**: a seat where you stand, facing where you look. With no seat set, the command chairs are used.
 - **Alt+4**: a PDC turret at each charge, for ships without PDCs of their own: the octagonal stock-style base turns, the six-barrel gun raises out of its slot, 10,000 rounds shared, power needed. Size `pdcSize` in `ships.json`.
-- **Alt+Backspace**: remove the block, drive, PDC turret or seat you aim at.
+- **Alt+Backspace**: remove the block, drive, PDC turret or seat you aim at (in front of you, within 3 m of where you aim). In setup mode every seat shows as an orange marker, and the one Alt+Backspace would take now is lit brighter.
 
-The fittings are saved per ship class in `ships.json` next to the mod's DLL (hand-editable: `rcsSize`, `noBlocks` / `noBlock` for jets straight out of the hull) and come back on every ship of that class, resumed saves included. A ship with no drive set keeps its own (the MCRN Corvette's plume). Turn Setup Mode off to fly.
+The setup keys work in the bay or with the ship stopped wherever it is (not while it still drifts), and while Alt is held the suit's own 1-4 tool keys are off, so Alt+3 doesn't pick the demo charges. The fittings are saved per ship class in `ships.json` next to the mod's DLL (hand-editable: `rcsSize`, `noBlocks` / `noBlock` for jets straight out of the hull) and come back on every ship of that class, resumed saves included. A ship with no drive set keeps its own (the MCRN Corvette's plume). Turn Setup Mode off to fly.
 
 **Space.** The work area's limits are lifted for the flight, the planet, Moon and Sun stay put in the sky however far you go, and the game's space dust is off (see **[Space]**). The bay's light jacks are let go when the ship first moves, so the hull pushes them aside; the Master Jack (the Hab) stays put and stops the ship like a wall.
+
+## Towing (FreePlay)
+
+Tick **Towing** on the FreePlay ship selection screen (T / D-pad up). The ship spawns outside the bay, and the Space Tow Truck (its own name: Bealuh) waits behind the Master Jack. Fly out to the ship, cut it into pieces you can move, and drag them back into the bay through hostile space. Only the truck can be flown in this mode.
+
+- **The truck.** Sit at its cab (Interact, within 8 m) and fly it with the flight controls above. Its weapon wheel is the suit's: CUTR at the top, GRPL right, HELM at the bottom, PDC left. Headlights and belly floodlights light the work.
+- **Cutters (CUTR).** The truck's front arms carry the suit's own cutters and swing to where you aim, seen from the cutters view: the right arm's scalpel fires with the left mouse button / RT, the left arm's saw with the right mouse button / LT, and G / D-pad right turns the saw's cut. Both show the suit's own reticles, with its cut lines, edge dots and cool-down.
+- **Grapplers (GRPL).** The truck's legs carry the suit's own grapple, aimed from the grapplers view looking back: fire it, pull with it and let go with B / LB, with the suit's own crosshair. The truck tows what it holds behind it (up to 2,000 t, within 150 m).
+- **Markers.** Every piece of the ship over 5 t gets a marker with its distance: the heaviest by the ship's name, the others numbered ("NAME (2)"); the one held is brighter.
+
+Tunable in **[Towing]** (ranges, the grapplers' limit, lights, the truck's size and views).
 
 ## Settings file
 
@@ -218,6 +235,7 @@ Saving the file while the game is running applies the change within a second.
 
 **[Flight]**
 - **FlightControl** (default true): sit in a command chair to fly the ship. Also in the options menu.
+- **KeyHints** (true): the key hints while flying. Also **Control Hints** in Options > Controls.
 - **SitDistance** (2.5), **SeatOffset**, **SeatYaw**: how close to a chair you sit down, and where and which way you sit.
 - **DriveAcceleration** (5), **ThrusterAcceleration** (1), **TurnAcceleration** (10), **MaxTurnRate** (20), **MouseSensitivity** (1): how the ship flies.
 - **CameraDistance** (0): how far the outside view starts; 0 = 1.3 times the ship's length.
@@ -229,7 +247,14 @@ Saving the file while the game is running applies the change within a second.
 - **RequireWorkingShip** (true): the ship flies only with what it had when it spawned: no power, nothing works; reactor out, no main drive; each lost thruster, drive mount or RCS block takes its share. Off: every ship flies whatever its state.
 
 **[Flight Controls]**
-- One line per flight input, set in **Options > Controls > FLIGHT**: `key, second key, controller`, with the game's input names (`LeftControl`, `Q`, `LeftStickButton`, `DPadLeft`, `None`...). By hand, `|` between inputs makes alternatives and `+` makes inputs held together.
+- One line per flight input, set in **Options > Controls > FLIGHT**: `key, second key, controller`, with the game's input names (`LeftControl`, `Q`, `LeftStickButton`, `DPadLeft`, `GenericBack`, `None`...). By hand, `|` between inputs makes alternatives and `+` makes inputs held together.
+- **InvertFlight**, **InvertAim** (Game): On, Off, or Game (as the game's Invert Y). Also in Options > Controls.
+
+**[Towing]** (the main ones; the rest are explained in the settings file)
+- **Towing** (false): the FreePlay Towing checkbox. **ToggleKey** (T), **ToggleControllerButton** (DPadUp) flip it on the ship selection screen.
+- **CutterRange** (80), **GrappleRange** (150), **GrappleLimitTonnes** (2000), **TruckTonnes** (400): the truck's tools and weight.
+- **SectionMinTonnes** (5): the smallest piece of the ship that gets its own marker.
+- **Lights** (true), **HeadlightLumens**, **FloodlightLumens**: the truck's lights.
 
 **[Weapons]** (the main ones; the rest are explained in the settings file)
 - **PdcWarnSeconds** (4), **PdcOverheatSeconds** (6), **PdcOverheatCooldown** (6), **PdcCooldown** (2): a PDC's square flashes after this long firing without a break, it overheats at this long (0 = never) and is out this long; stopped while flashing, it cools this long.

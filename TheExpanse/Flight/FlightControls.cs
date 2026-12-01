@@ -64,8 +64,10 @@ namespace TheExpanse
             Def(FlightAction.ThrottleDown, "Throttle Down", "NegativeScrollWheel", "None", "LeftTrigger"),
             Def(FlightAction.FullThrottle, "Full Throttle", "Z", "None", "NoneGamepad"),
             Def(FlightAction.CutThrottle, "Cut Throttle", "X", "None", "DPadDown"),
-            Def(FlightAction.HoldAttitude, "Hold Attitude", "T", "None", "DPadUp"),
-            Def(FlightAction.FlipAndBurn, "Flip and Burn", "G", "None", "DPadLeft"),
+            // Helm mode only (G and the D-pad's left turn the truck's saw in cutter mode); T and the D-pad's up are the suit's scanner
+            Def(FlightAction.HoldAttitude, "Hold Attitude (Helm)", "G", "None", "DPadLeft"),
+            // not in the truck's tool modes (B / LB lets go of the grapple there)
+            Def(FlightAction.FlipAndBurn, "Flip and Burn", "B", "None", "LeftBumper"),
             Def(FlightAction.Look, "Look Around (Hold)", "RightButton", "None", "GenericBack"),
             // the right bumper (the D-pad's right is the tow truck saw's turn, as the suit cutter's mode button is there)
             Def(FlightAction.ChangeView, "Change View", "V", "None", "RightBumper"),
@@ -76,11 +78,12 @@ namespace TheExpanse
             Def(FlightAction.Pdc, "PDC", "Key2", "None", "NoneGamepad"),
             Def(FlightAction.Torpedo, "Torpedo", "Key3", "None", "NoneGamepad"),
             Def(FlightAction.RailGun, "Rail Gun", "Key4", "None", "NoneGamepad"),
-            // the tow truck's cutter mode: Fire works the right arm's scalpel, this the left arm's saw
-            Def(FlightAction.FireLeft, "Fire Left (Tow Truck Saw)", "RightButton", "None", "LeftTrigger"),
-            // the suit's own Rotate Angle is the right mouse button, G and LT; the first and last fire the truck's saw, so G
-            // and the D-pad's right (G is Flip and Burn's too: in cutter mode it turns the saw instead)
-            Def(FlightAction.SawTurn, "Rotate Saw Cut (Tow Truck)", "G", "None", "DPadRight"),
+            // the tow truck's cutter mode, as the suit's cutter: Fire cuts with the cutter in use; this turns the saw's cut
+            // (the suit's Rotate Angle: the right mouse button and LT)
+            Def(FlightAction.FireLeft, "Rotate Saw (Tow Truck)", "RightButton", "None", "LeftTrigger"),
+            // and this swaps between the scalpel (right arm) and the saw (left arm): the suit's Mode Swap is the D-pad's
+            // right and V (V is Change View here: G, Hold Attitude's, which works at the helm only)
+            Def(FlightAction.SawTurn, "Cutter Mode Swap (Tow Truck)", "G", "None", "DPadRight"),
             // the tow truck's grapple mode: lets go of what the grapplers hold (both bumpers are free while seated)
             Def(FlightAction.GrappleRelease, "Grapple Release (Tow Truck)", "B", "None", "LeftBumper"),
         };
@@ -143,6 +146,9 @@ namespace TheExpanse
             (FlightAction.Brake, "LeftControl,Q,LeftBumper"),
             (FlightAction.BrakeTogether, "None,E,RightBumper"),
             (FlightAction.ChangeView, "V,None,DPadRight"),
+            (FlightAction.HoldAttitude, "T,None,DPadUp"),
+            (FlightAction.HoldAttitude, "B,None,LeftBumper"),
+            (FlightAction.FlipAndBurn, "G,None,DPadLeft"),
         };
 
         // ---- the slots as text ----------------------------------------------------------------------------------------
@@ -248,6 +254,7 @@ namespace TheExpanse
             {
                 bool wheel = chord.Length == 1 && IsWheel(chord[0]);
                 if (wheel ? !wheels : !others) continue;
+                if (Taken(chord)) continue;
                 float v = 1f;
                 foreach (var key in chord) v = Mathf.Min(v, InputValue(key, pad));
                 best = Mathf.Max(best, v);
@@ -283,6 +290,7 @@ namespace TheExpanse
             for (int i = 0; i < own.Length; i++)
             {
                 var partner = with[Math.Min(i, with.Length - 1)];
+                if (Taken(own[i]) || Taken(partner)) continue;
                 best = Mathf.Max(best, Mathf.Min(ChordValue(own[i], pad), ChordValue(partner, pad)));
             }
             return best;
@@ -293,6 +301,13 @@ namespace TheExpanse
             float v = 1f;
             foreach (var key in chord) v = Mathf.Min(v, InputValue(key, pad));
             return v;
+        }
+
+        // An input the suit's scanner has while seated (FlightScanner): no flight action reads it.
+        static bool Taken(ConfigKey[] chord)
+        {
+            foreach (var key in chord) if (FlightScanner.Takes(key)) return true;
+            return false;
         }
 
         // Every frame, before anything reads them: the held state of each action, for WasPressed.

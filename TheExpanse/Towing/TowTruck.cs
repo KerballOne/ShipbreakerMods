@@ -227,6 +227,8 @@ namespace TheExpanse
             internal float Tonnes;
             internal int Number;                    // 1: the heaviest (the ship's name alone)
             internal Rigidbody? Body;
+            internal Bounds LocalBox;               // in the body's own frame: moved with it every frame (Live)
+            internal Bounds Live => Body != null ? new Bounds(Body.transform.TransformPoint(LocalBox.center), LocalBox.size) : Box;
         }
 
         internal static readonly List<Section> Sections = new List<Section>();
@@ -246,8 +248,9 @@ namespace TheExpanse
                 if (!any) { sTargetBox = new Bounds(p, Vector3.zero); any = true; } else sTargetBox.Encapsulate(p);
                 var body = t.GetComponentInParent<Rigidbody>();
                 if (body == null || body == Body) continue;
-                if (sByBody.TryGetValue(body, out var s)) s.Box.Encapsulate(p);
-                else sByBody[body] = new Section { Box = new Bounds(p, Vector3.zero), Tonnes = body.mass / 1000f, Body = body };
+                var lp = body.transform.InverseTransformPoint(p);
+                if (sByBody.TryGetValue(body, out var s)) { s.Box.Encapsulate(p); s.LocalBox.Encapsulate(lp); }
+                else sByBody[body] = new Section { Box = new Bounds(p, Vector3.zero), LocalBox = new Bounds(lp, Vector3.zero), Tonnes = body.mass / 1000f, Body = body };
             }
             sHaveTarget = any;
             Sections.Clear();

@@ -281,7 +281,7 @@ namespace TheExpanse
                 if (action == null || action.Name == interact || action.Name == pause) continue;
                 if (WeaponWheel.KeepsOn(action.Name)) continue;     // the weapon wheel's mouse / stick, while it is open
                 // the truck's GRAPPLE mode: the suit grapple's own inputs on again, as they were before sitting down
-                if (TowGrapple.KeepsOn(action.Name))
+                if (TowGrapple.KeepsOn(action.Name) || FlightScanner.KeepsOn(action.Name))
                 {
                     if (!action.Enabled && sDisabled.TryGetValue(action, out bool was) && was) action.Enabled = true;
                     continue;

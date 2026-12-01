@@ -63,6 +63,20 @@ namespace TheExpanse
             sPass = Pass.None;
         }
 
+        // ---- the cutter in use: the scalpel (right arm) or the saw (left arm) ----------------------------------------------
+
+        // As the suit's cutter: one in use at a time, swapped with Mode Swap (D-pad right / G); Fire cuts with it, and the
+        // saw's Rotate Angle (LT / right mouse) turns its cut. The other arm swings out of the way (TowArms).
+        internal static bool ScalpelInUse { get; private set; } = true;
+        static void Swap()
+        {
+            if (!Active || !FlightControls.WasPressed(FlightAction.SawTurn)) return;
+            ScalpelInUse = !ScalpelInUse;
+            // the one put away stops cutting, as stock's mode swap ends a cut
+            if (ScalpelInUse) sSawState = CuttingState.Ready; else sScalpelState = CuttingState.Ready;
+            Plugin.Log.LogInfo($"[Towing] cutter: {(ScalpelInUse ? "scalpel (right arm)" : "saw (left arm)")} in use.");
+        }
+
         // ---- the beams' starts at the arms (while seated in the truck) ------------------------------------------------------
 
         // Every frame (LateUpdate): the effects' origins on the arms while in the truck; the reticles' ends.
@@ -70,6 +84,7 @@ namespace TheExpanse
         {
             if (TowTruck.Piloting && TowTools.Scalpel != null && TowTools.Saw != null) MoveOrigins();
             else PutOriginsBack();
+            Swap();
             Beams();
             TurnSaw();
             TowStockHud.Frame();
@@ -80,8 +95,26 @@ namespace TheExpanse
         static Transform? sRail;
         static Vector3 sRailPos;
         static Quaternion sRailRot;
-        static float sSawRoll;
+        static float sSawRoll, sRailBase;
         static CuttingController? sCutting;
+
+        // The angle (about the tool's barrel, from its sideways) its rail's longest side lies at as placed: of the mesh's
+        // two longer sides, the one most across the barrel.
+        static float RailAngle(Transform rail, Quaternion rotation)
+        {
+            var mesh = rail.GetComponent<MeshFilter>()?.sharedMesh;
+            if (mesh == null) return 0f;
+            var size = Vector3.Scale(mesh.bounds.size, rail.localScale);
+            Vector3 best = Vector3.right; float length = -1f;
+            foreach (var axis in new[] { Vector3.right, Vector3.up, Vector3.forward })
+            {
+                var inTool = rotation * axis;
+                float across = new Vector2(inTool.x, inTool.y).magnitude;
+                float l = Vector3.Scale(size, axis).magnitude * across;
+                if (l > length) { length = l; best = inTool; }
+            }
+            return Mathf.Atan2(best.y, best.x) * Mathf.Rad2Deg;
+        }
 
         static void TurnSaw()
         {
@@ -89,10 +122,23 @@ namespace TheExpanse
             var tool = muzzle != null ? muzzle.parent : null;
             var rail = tool != null ? tool.Find("Rail") : null;
             if (rail == null || muzzle == null) return;
-            if (sRail != rail) { sRail = rail; sRailPos = rail.localPosition; sRailRot = rail.localRotation; sSawRoll = 0f; }
+            if (sRail != rail)
+            {
+                sRail = rail; sRailPos = rail.localPosition; sRailRot = rail.localRotation; sSawRoll = 0f;
+                sRailBase = RailAngle(rail, sRailRot);
+                Plugin.Log.LogInfo($"[Towing] saw: its rail's length lies at {sRailBase:0} degrees about the barrel (0: the tool's sideways).");
+            }
             if (sCutting == null) sCutting = Object.FindObjectOfType<CuttingController>();
             var r = sCutting != null ? sCutting.CutRotation : Vector2.right;
-            float want = r.sqrMagnitude > 1e-6f ? Mathf.Atan2(r.y, r.x) * Mathf.Rad2Deg : 0f;
+            if (r.sqrMagnitude < 1e-6f) r = Vector2.right;
+            // the cut's line, as the saw's pass makes it (its camera's screen axes, turned by the cut's rotation), in the
+            // tool's own frame: the rail's length laid along it
+            var pass = PassRotation(muzzle);
+            var cut = pass * new Vector3(r.x, r.y, 0f);
+            var local = tool!.InverseTransformDirection(cut);
+            float want = Mathf.Atan2(local.y, local.x) * Mathf.Rad2Deg - sRailBase;
+            // a line: either way round; the nearer
+            if (Mathf.Abs(Mathf.DeltaAngle(sSawRoll, want + 180f)) < Mathf.Abs(Mathf.DeltaAngle(sSawRoll, want))) want += 180f;
             sSawRoll = Mathf.MoveTowardsAngle(sSawRoll, want, 540f * Time.deltaTime);
             // about the barrel's line (through the nozzle, along the tool's length)
             var turn = Quaternion.AngleAxis(sSawRoll, Vector3.forward);
@@ -145,10 +191,13 @@ namespace TheExpanse
             Scalpel.Firing = on && sScalpelState == CuttingState.Cutting;
             if (on && TowTools.Saw != null)
             {
-                Saw.From = TowTools.Saw.position;
+                // along the saw pass's line (your line of sight, PassPose)
+                PassPose(TowTools.Saw, out var from, out var turn);
+                var along = turn * Vector3.forward;
+                Saw.From = from;
                 float range = 50f;
-                Saw.End = Saw.From + TowTools.Saw.forward * range;
-                if (Physics.Raycast(Saw.From, TowTools.Saw.forward, out var hit, range, ~0, QueryTriggerInteraction.Ignore) && !TowTruck.IsTruck(hit.collider))
+                Saw.End = Saw.From + along * range;
+                if (Physics.Raycast(Saw.From, along, out var hit, range, ~0, QueryTriggerInteraction.Ignore) && !TowTruck.IsTruck(hit.collider))
                 { Saw.End = hit.point; Saw.Hit = true; }
             }
             else Saw.From = Saw.End = Vector3.zero;
@@ -166,7 +215,8 @@ namespace TheExpanse
             var savedMode = fMode.GetValue(tool); var savedState = fState.GetValue(tool);
             fMode.SetValue(tool, mode);
             fState.SetValue(tool, state);
-            t.SetPositionAndRotation(muzzle.position, Quaternion.LookRotation(muzzle.forward, TowTruck.Transform != null ? TowTruck.Transform.up : Vector3.up));
+            PassPose(muzzle, out var passAt, out var passTurn);
+            t.SetPositionAndRotation(passAt, passTurn);
             sPass = pass;
             try { body(); }
             finally
@@ -181,6 +231,26 @@ namespace TheExpanse
             return true;
         }
 
+        // A pass's camera: on your line of sight through the aim cursor, as the suit's cutter cuts from the helmet's camera:
+        // looking along that line, rolled as the view you see, placed on it level with the arm (so the cutter's range counts
+        // from about the truck, not from an outside view behind it). The saw's cut is then the plane through your line of
+        // sight along its dotted line, exactly what the reticle shows (from the arm it cut anything nearer, on the arm's
+        // side, and leaned 10-15 degrees); the scalpel hits what is under the cursor. The arms and their beams follow the aim.
+        static void PassPose(Transform muzzle, out Vector3 position, out Quaternion rotation)
+        {
+            if (Pdc.View(out var eye, out var view))
+            {
+                var dir = Pdc.CursorDirection(view);
+                position = eye + dir * Mathf.Max(0f, Vector3.Dot(muzzle.position - eye, dir));
+                rotation = Quaternion.LookRotation(dir, view * Vector3.up);
+                return;
+            }
+            position = muzzle.position;
+            rotation = Quaternion.LookRotation(muzzle.forward, TowTruck.Transform != null ? TowTruck.Transform.up : Vector3.up);
+        }
+
+        static Quaternion PassRotation(Transform muzzle) { PassPose(muzzle, out _, out var r); return r; }
+
         [HarmonyPatch(typeof(CuttingToolController), "Update")]
         static class BothArmsUpdate
         {
@@ -192,13 +262,15 @@ namespace TheExpanse
                 var scalpel = fScalpel?.GetValue(__instance) as ScalpelController;
                 if (cutting == null || scalpel == null) return true;
                 try { mCooldown?.Invoke(__instance, null); } catch { }
-                // each pass ends with that arm's clone of the suit cutter's HUD running its own update (TowStockHud)
-                Run(__instance, Pass.Scalpel, CuttingToolController.CutterMode.Scalpel, ref sScalpelState, TowTools.Scalpel,
-                    () => { scalpel.UpdateScalpel(); TowStockHud.Drive(scalpel: true); });
+                // the pass of the cutter in use, ending with its clone of the suit cutter's HUD running its own update (TowStockHud)
+                if (ScalpelInUse)
+                    Run(__instance, Pass.Scalpel, CuttingToolController.CutterMode.Scalpel, ref sScalpelState, TowTools.Scalpel,
+                        () => { scalpel.UpdateScalpel(); TowStockHud.Drive(scalpel: true); });
                 // the saw's own "cut done" (its cut speed and cool-down) inside its pass: it only lets the saw ready again
                 // while the cutter is in saw mode, and outside the pass it is the scalpel's (the saw stuck after one cut)
-                Run(__instance, Pass.Saw, CuttingToolController.CutterMode.Cutter, ref sSawState, TowTools.Saw,
-                    () => { cutting.UpdateCutterPassive(); cutting.UpdateCutter(); TowStockHud.Drive(scalpel: false); });
+                else
+                    Run(__instance, Pass.Saw, CuttingToolController.CutterMode.Cutter, ref sSawState, TowTools.Saw,
+                        () => { cutting.UpdateCutterPassive(); cutting.UpdateCutter(); TowStockHud.Drive(scalpel: false); });
                 return false;
             }
         }
@@ -212,6 +284,7 @@ namespace TheExpanse
                 var cutting = fCutting?.GetValue(__instance) as CuttingController;
                 if (cutting == null) return true;
                 cutting.FixedUpdateCutterPassive();
+                if (ScalpelInUse) return false;
                 // the saw's cut is made here (its effect's line is laid out from its own position as the cut is made)
                 var fx = sSawFX;
                 var fxPosition = fx != null ? fx.transform.position : Vector3.zero;
@@ -257,8 +330,8 @@ namespace TheExpanse
         {
             action = FlightAction.Fire;
             if (sPass == Pass.None) return false;
-            if (id.Equals(CutterFire)) { action = sPass == Pass.Scalpel ? FlightAction.Fire : FlightAction.FireLeft; return true; }
-            if (sPass == Pass.Saw && id.Equals(CutterAltFire)) { action = FlightAction.SawTurn; return true; }
+            if (id.Equals(CutterFire)) { action = FlightAction.Fire; return true; }
+            if (sPass == Pass.Saw && id.Equals(CutterAltFire)) { action = FlightAction.FireLeft; return true; }
             return false;
         }
 

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using BBI.Unity.Game;
 using BBI.Unity.Game.Data;
+using BBI.Unity.Core.Utility;
 using HarmonyLib;
 using UnityEngine;
 
@@ -21,6 +22,8 @@ namespace TheExpanse
         static readonly FieldInfo? fAsset = AccessTools.Field(typeof(CuttingTargetable), "mTargetableAsset");
         static readonly FieldInfo? fPower = AccessTools.Field(typeof(CuttingTargetableAsset.CuttingTargetableData), "m_PowerRating");
         static readonly FieldInfo? fBy = AccessTools.Field(typeof(CuttingTargetableAsset.CuttingTargetableData), "m_CuttableBy");
+        static readonly FieldInfo? fMelt = AccessTools.Field(typeof(CuttingTargetableAsset.CuttingTargetableData), "m_MeltingTimeRange");
+        const float MaxMelt = 5f;       // seconds: the longest a scalpel cut takes on the towed ship from the truck
         static readonly Dictionary<CuttingTargetableAsset, CuttingTargetableAsset> sCopies = new Dictionary<CuttingTargetableAsset, CuttingTargetableAsset>();
         static readonly HashSet<CuttingTargetableAsset> sMine = new HashSet<CuttingTargetableAsset>();
         // every targetable of the ship, with its own asset
@@ -96,11 +99,20 @@ namespace TheExpanse
                 if ((by & Cutters) == 0) sOpened++;
                 fPower.SetValue(data, 1);
                 fBy.SetValue(data, by | Cutters);
+                // the scalpel melts a part through over its melting time; a heavy cut point's (grade 3: 20 s) outlasts the
+                // cutter's heat (it overheats at about 10 s), so the truck's scalpel never got through: at most MaxMelt
+                string melt = "";
+                if (fMelt?.GetValue(data) is RangeDefinition range && range.Max > MaxMelt)
+                {
+                    float k = MaxMelt / range.Max;
+                    fMelt.SetValue(data, new RangeDefinition(range.Min * k, MaxMelt));
+                    melt = $", melting {range.Min:0.#}-{range.Max:0.#} s -> {range.Min * k:0.#}-{MaxMelt:0.#} s";
+                }
                 copy.Data = (CuttingTargetableAsset.CuttingTargetableData)data;
                 sCopies[own] = copy;
                 sMine.Add(copy);
                 if (Plugin.TowingLog.Value)
-                    Plugin.Log.LogInfo($"[Towing] cut level: '{own.name}' level {power} ({by}) -> level 1 ({by | Cutters}) in the truck.");
+                    Plugin.Log.LogInfo($"[Towing] cut level: '{own.name}' level {power} ({by}) -> level 1 ({by | Cutters}) in the truck{melt}.");
             }
             sParts.Add((targetable, own));
             if (sLowered) Set(targetable, copy);

@@ -159,7 +159,9 @@ namespace TheExpanse
             Helmet(view == View.Seat);
             Hud(view == View.Seat);
             if (view == View.Nose) { sLookYaw = sLookPitch = 0f; sNoseZoom = NoseZoomStart; }
-            if (view == View.Work || view == View.Grapple) { sLookYaw = sLookPitch = 0f; sNoseZoom = 1f; }
+            // the cutter (arms) view opens zoomed in a little, as the nose view does
+            if (view == View.Work) { sLookYaw = sLookPitch = 0f; sNoseZoom = WorkZoomStart; }
+            if (view == View.Grapple) { sLookYaw = sLookPitch = 0f; sNoseZoom = 1f; }
             Plugin.Log.LogInfo(view == View.Outside ? "[Flight] view: outside the ship."
                              : view == View.Nose ? "[Flight] view: the nose." : view == View.Work ? "[Flight] view: the truck's cutters." : view == View.Grapple ? "[Flight] view: the truck's grapplers." : "[Flight] view: the seat.");
         }
@@ -375,7 +377,7 @@ namespace TheExpanse
         static void AfterFrame(ScriptableRenderContext context, Camera[] cameras) => Restore();
 
         // The nose view's zoom: hold RMB + wheel / View + RT (in) or LT (out); 2x each time the view opens, up to 8x.
-        const float NoseZoomStart = 2f, NoseZoomMax = 8f;
+        const float NoseZoomStart = 2f, NoseZoomMax = 8f, WorkZoomStart = 1.5f;
         static float sNoseZoom = NoseZoomStart, sSavedFov = 60f;
 
         static float Zoomed(float fov) => 2f * Mathf.Atan(Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad) / sNoseZoom) * Mathf.Rad2Deg;

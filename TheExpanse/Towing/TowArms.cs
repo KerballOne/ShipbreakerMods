@@ -265,7 +265,16 @@ namespace TheExpanse
                     continue;
                 }
                 var want = Quaternion.identity;
-                if (aiming)
+                // CUTTER mode: the arm of the cutter not in use swung out to its side and down, out of the way
+                bool stowed = aiming && Weapons.Mode == WeaponMode.Cutter &&
+                              (limb.Name == "RightArm" ? !TowCutter.ScalpelInUse : limb.Name == "LeftArm" && TowCutter.ScalpelInUse);
+                if (stowed)
+                {
+                    var outward = new Vector3(0f, 0f, Mathf.Sign(limb.PivotLocal.z == 0f ? 1f : limb.PivotLocal.z));
+                    var down = (outward * 0.6f + Vector3.down + nose * 0.15f).normalized;
+                    want = Quaternion.FromToRotation(limb.Rest.normalized, down);
+                }
+                else if (aiming)
                 {
                     var dir = aim - limb.PivotLocal;
                     if (dir.sqrMagnitude > 1e-6f)

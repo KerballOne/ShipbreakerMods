@@ -140,6 +140,8 @@ namespace TheExpanse
                 ConfigKey[]? chord = item is FlightAction a ? FlightControls.FirstChord(a, pad) : item as ConfigKey[];
                 if (item is string word) { h.Items.Add((null, word)); continue; }
                 if (chord == null || chord.Length == 0) continue;
+                // an input the scanner has while seated does nothing else: left out of other rows
+                if (!label.StartsWith("SCAN") && System.Array.Exists(chord, FlightScanner.Takes)) continue;
                 if (h.Items.Exists(i => i.chord != null && System.Linq.Enumerable.SequenceEqual(i.chord, chord))) continue;
                 h.Items.Add((chord, null));
                 h.HasInput = true;
@@ -165,15 +167,20 @@ namespace TheExpanse
         static List<Hint> FlightHints_Left(bool pad)
         {
             bool tool = Weapons.Mode == WeaponMode.Cutter || Weapons.Mode == WeaponMode.Grapple;
+            // the helm: out of it the right stick (the mouse) aims, and Hold Attitude's inputs turn the truck's saw
+            bool helm = !Weapons.Allowed || Weapons.Mode == WeaponMode.Helm;
             var list = new List<Hint>();
             if (!tool) list.Add(H("FLIP AND BURN", pad, FlightAction.FlipAndBurn));
-            list.Add(H("HOLD ATTITUDE", pad, FlightAction.HoldAttitude));
+            if (helm) list.Add(H("HOLD ATTITUDE", pad, FlightAction.HoldAttitude));
             list.Add(H("RCS THRUST", pad, FlightAction.ThrustUp, FlightAction.ThrustDown,
                        FlightAction.ThrustForward, FlightAction.ThrustLeft, FlightAction.ThrustBack, FlightAction.ThrustRight));
             // pitch and yaw: the right stick on the pad, the mouse on the keys
-            var look = H("PITCH / YAW", pad, FlightAction.PitchUp, FlightAction.YawLeft, FlightAction.PitchDown, FlightAction.YawRight);
-            if (!look.HasInput && !pad) { look.Items.Add((null, Mouse)); look.Always = true; }
-            list.Add(look);
+            if (helm)
+            {
+                var look = H("PITCH / YAW", pad, FlightAction.PitchUp, FlightAction.YawLeft, FlightAction.PitchDown, FlightAction.YawRight);
+                if (!look.HasInput && !pad) { look.Items.Add((null, Mouse)); look.Always = true; }
+                list.Add(look);
+            }
             list.Add(H("ROLL", pad, FlightAction.RollLeft, FlightAction.RollRight));
             // the brake: on the pad both stick clicks together (its pair row), on the keys its own key
             list.Add(pad ? H("BRAKE", pad, FlightAction.Brake, "+", FlightAction.BrakeTogether) : H("BRAKE", pad, FlightAction.Brake));
@@ -200,12 +207,21 @@ namespace TheExpanse
             var stick = pad ? FlightControls.FirstChord(FlightAction.PitchUp, true) : null;
             // (on the keys the look button is the mouse's: held is enough)
             list.Add(pad && stick != null ? H("LOOK", pad, FlightAction.Look, Hold, "+", stick) : H("LOOK", pad, FlightAction.Look, Hold));
+            // zooming: the look button held, and the triggers (pad) or the mouse wheel (FlightCamera)
+            list.Add(pad
+                ? H("ZOOM", pad, FlightAction.Look, Hold, "+", new[] { ConfigKey.LeftTrigger }, new[] { ConfigKey.RightTrigger })
+                : H("ZOOM", pad, FlightAction.Look, Hold, "+", new[] { ConfigKey.PositiveScrollWheel }));
+            // the suit's scanner (its own buttons), and while it is on its mode buttons: those do only the scanner then
+            list.Add(H("SCANNER", pad, Stock(GameplayActions.GameplayActionSet.ActivateScanner, pad)));
+            if (FlightScanner.On)
+                list.Add(H("SCAN MODE", pad, Stock(GameplayActions.GameplayActionSet.ScanCycleLeft, pad), Stock(GameplayActions.GameplayActionSet.ScanCycleRight, pad)));
             switch (Weapons.Mode)
             {
                 case WeaponMode.Cutter:
-                    list.Add(H("ROTATE SAW", pad, FlightAction.SawTurn));
-                    list.Add(H("SAW", pad, FlightAction.FireLeft));
-                    list.Add(H("SCALPEL", pad, FlightAction.Fire));
+                    // as the suit's cutter: one in use, swapped; the saw's cut turned
+                    list.Add(H("MODE SWAP", pad, FlightAction.SawTurn));
+                    if (!TowCutter.ScalpelInUse) list.Add(H("ROTATE ANGLE", pad, FlightAction.FireLeft));
+                    list.Add(H(TowCutter.ScalpelInUse ? "SCALPEL" : "SAW", pad, FlightAction.Fire));
                     break;
                 case WeaponMode.Grapple:
                     // the suit grapple's own inputs, live in this mode

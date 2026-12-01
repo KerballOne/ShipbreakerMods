@@ -122,11 +122,15 @@ namespace TheExpanse
         // The ship's velocity in its own axes: x to starboard, y up, z ahead.
         internal static Vector3 LocalVelocity => Quaternion.Inverse(ShipRotation) * sVelocity;
         internal static float FeltAcceleration => sFelt.magnitude;
+        // the drive's and thrusters' acceleration in the last flight step (world, m/s²): a towed load is given it too
+        internal static Vector3 Acceleration { get; private set; }
         internal static float FeltG => sFelt.magnitude / StandardGravity;
         internal static float TurnRate => sSpin.magnitude * Mathf.Rad2Deg;
         internal static bool Holding => sHold;
         internal static string AutoStatus => AutoLine().Trim();
         internal static bool AutoActive => sAuto != Auto.None;
+        // turning end for end in a flip and burn (before its burn)
+        internal static bool Flipping => sAuto == Auto.Flip;
         internal static bool UnderWay => sMoving;
 
         // The ship's long axis: a point on it (its middle) and its forward direction, while it is carried.
@@ -1197,7 +1201,8 @@ namespace TheExpanse
             if (FlightControls.WasPressed(FlightAction.FullThrottle)) PilotThrottle(1f);
             if (FlightControls.WasPressed(FlightAction.CutThrottle)) PilotThrottle(0f);
 
-            if (FlightControls.WasPressed(FlightAction.HoldAttitude))
+            // Helm mode only (its inputs turn the truck's saw in cutter mode)
+            if (FlightControls.WasPressed(FlightAction.HoldAttitude) && (!Weapons.Allowed || Weapons.Mode == WeaponMode.Helm))
             {
                 sHold = !sHold;
                 Plugin.Log.LogInfo(sHold ? "[Flight] hold attitude on." : "[Flight] hold attitude off.");
@@ -1273,8 +1278,10 @@ namespace TheExpanse
             if (dt <= 0f) return;
 
             // scaled by what still works on the ship (ShipSystems: 0 with no power or reactor)
-            float drive = Mathf.Max(0f, Plugin.FlightDriveAcceleration.Value) * ShipSystems.DriveFactor;
-            float thrusters = Mathf.Max(0f, Plugin.FlightThrusterAcceleration.Value) * ShipSystems.RcsFactor;
+            // and by a load on the tow truck's grapple beam (the truck's weight over the truck's and the load's together)
+            float towing = TowGrapple.AccelFactor;
+            float drive = Mathf.Max(0f, Plugin.FlightDriveAcceleration.Value) * ShipSystems.DriveFactor * towing;
+            float thrusters = Mathf.Max(0f, Plugin.FlightThrusterAcceleration.Value) * ShipSystems.RcsFactor * towing;
             float turnAccel = Mathf.Max(0f, Plugin.FlightTurnAcceleration.Value) * Mathf.Deg2Rad * ShipSystems.RcsFactor;
             float maxRate = Mathf.Max(1f, Plugin.FlightMaxTurnRate.Value) * Mathf.Deg2Rad;
 
@@ -1288,6 +1295,7 @@ namespace TheExpanse
             var spinStart = sSpin;
             if (sBrake || autoStop) rcs += Vector3.ClampMagnitude(-sVelocity / dt, thrusters);
             var accel = Forward * (drive * Throttle) + rcs;
+            Acceleration = accel;
             // how hard the side thrusters are working, 0..1, for the gauge (turning counts too)
             float rcsLevel = thrusters > 0f ? Mathf.Clamp01(rcs.magnitude / thrusters) : 0f;
             if (sTurn.sqrMagnitude > 0.01f || sAuto == Auto.Flip) rcsLevel = Mathf.Max(rcsLevel, 0.5f);

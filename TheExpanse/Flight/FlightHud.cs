@@ -210,6 +210,7 @@ namespace TheExpanse
         internal static void Reset()
         {
             FlightHints.Reset();
+            FlightScanner.Reset();
             if (sCanvas != null) Object.Destroy(sCanvas);
             if (sShadowed != null) Object.Destroy(sShadowed);
             foreach (var m in sGlows.Values) if (m != null) Object.Destroy(m);
@@ -227,6 +228,7 @@ namespace TheExpanse
             sEnemyMarkers.Clear();
             sEnemyLayer = null;
             sThreatText = null;
+            sGrappleText = null;
             sTorpText = null;
             sTorpRows.Clear();
             sRailText = sRailCount = sPdcAmmo = null;
@@ -370,9 +372,12 @@ namespace TheExpanse
             bool notice = Weapons.Allowed && Weapons.ShowingNotice;
             bool weapon = Weapons.Allowed && (Weapons.Mode != WeaponMode.Helm || notice);
             sModeText!.gameObject.SetActive(weapon);
-            if (weapon) sModeText.text = notice ? Weapons.Notice : Weapons.ModeName;
+            if (weapon) sModeText.text = notice ? Weapons.Notice
+                : TowCutter.Active ? $"{Weapons.ModeName}  |  {(TowCutter.ScalpelInUse ? "SCALPEL" : "SAW")}"
+                : Weapons.ModeName;
             ShowAmmo(weapon, notice);
             ShowAim();
+            if (sGrappleText != null && sGrappleShownFrame != Time.frameCount && sGrappleText.gameObject.activeSelf) sGrappleText.gameObject.SetActive(false);
             ShowRailSight();
         }
 
@@ -471,12 +476,38 @@ namespace TheExpanse
                 var cursor = sAim.GetComponent<RawImage>(); if (cursor != null) { var cc = cursor.color; cc.a = 0f; cursor.color = cc; }
                 { var dc = sAimDot.color; dc.a = 0f; sAimDot.color = dc; }
             }
-            if (cutter) { sAimText!.text = ""; return; }
-            string text = TowGrapple.Holding ? $"HOLDING {TowGrapple.LoadTonnes:N0} T  |  {TowGrapple.State}" : range;
-            if (Time.unscaledTime < TowGrapple.StatusUntil) text = TowGrapple.Status;
-            sAimText!.text = text;
-            sAimText.color = TowColor;
+            sAimText!.text = "";
+            if (cutter) return;
+            // the grapple's state: under the mode's name, green when good, red when not
+            bool good;
+            string text;
+            if (Time.unscaledTime < TowGrapple.StatusUntil) { text = TowGrapple.Status; good = true; }
+            else if (TowGrapple.Holding) { text = $"HOLDING {TowGrapple.LoadTonnes:N0} T  |  {TowGrapple.State}"; good = true; }
+            else
+            {
+                switch (TowStockHud.GrappleState)
+                {
+                    case "HookableInRange": text = range.Length > 0 ? $"IN RANGE  {range}" : "IN RANGE"; good = true; break;
+                    case "HookableOutOfRange": text = range.Length > 0 ? $"OUT OF RANGE  {range}" : "OUT OF RANGE"; good = false; break;
+                    case "NotHookable": text = "CAN'T GRAPPLE"; good = false; break;
+                    default: text = range.Length > 0 ? range : "NO TARGET"; good = false; break;
+                }
+            }
+            ShowGrappleText(text, good);
         }
+
+        static TextMeshProUGUI? sGrappleText;
+        static readonly Color GrappleBad = new Color(1f, 0.3f, 0.25f, 1f);
+
+        static void ShowGrappleText(string text, bool good)
+        {
+            if (sGrappleText == null) return;
+            if (!sGrappleText.gameObject.activeSelf) sGrappleText.gameObject.SetActive(true);
+            if (sGrappleText.text != text) sGrappleText.text = text;
+            sGrappleText.color = good ? TowColor : GrappleBad;
+            sGrappleShownFrame = Time.frameCount;
+        }
+        static int sGrappleShownFrame = -1;
 
         static void PlaceMark(RectTransform? mark, bool on, TowCutter.Beam beam, Vector3 eye, Quaternion view, float half, float tanV, Color color)
         {
@@ -846,6 +877,11 @@ namespace TheExpanse
             sModeText = Text("WeaponMode", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 58f),
                              new Vector2(500f, 40f), 28.8f, TextAlignmentOptions.Bottom, new Color(1f, 0.35f, 0.25f, 1f));
             sModeText.fontStyle = FontStyles.Bold;
+            // under it in GRAPPLE mode: the grapple's state (where the PDC ammunition and rail gun count go in their modes)
+            sGrappleText = Text("GrappleState", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge + 30f),
+                                new Vector2(500f, 28f), 21.6f, TextAlignmentOptions.Bottom, TowColor);
+            sGrappleText.fontStyle = FontStyles.Bold;
+            sGrappleText.gameObject.SetActive(false);
             // the rail gun's sight: where the ship's nose points, with its charge under it
             sRail = Marker(sReadout, "railsight", 56f, RailColor, Vector2.zero);
             sRailDot = Marker(sRail, "dot", 56f, RailColor, Vector2.zero).GetComponent<RawImage>();
@@ -1047,6 +1083,14 @@ namespace TheExpanse
             return mark;
         }
 
+        // After the flight camera has moved this frame (the last LateUpdate step): the ship's markers placed again from
+        // where the view is now (placed before it, they were a frame behind and shook while flying).
+        internal static void AfterCamera()
+        {
+            if (sReadout == null || !sReadout.gameObject.activeInHierarchy) return;
+            ShowTow();
+        }
+
         static void ShowTow()
         {
             if (sReadout == null) return;
@@ -1069,7 +1113,7 @@ namespace TheExpanse
             {
                 var section = TowTruck.Sections[i];
                 var mark = sTows[i];
-                var box = section.Box;
+                var box = section.Live;      // where it is this frame (measured 4 times a second, moved with its body)
                 var local = Quaternion.Inverse(view) * (box.center - eye);
                 Vector2 place, direction;
                 bool onScreen = false;
@@ -1100,9 +1144,16 @@ namespace TheExpanse
                 var color = isHeld ? TowHeldColor : TowColor;
                 foreach (var g in mark.Rect.GetComponentsInChildren<Graphic>(true)) if (g.color != color) g.color = color;
                 float distance = Mathf.Sqrt(box.SqrDistance(FlightModel.ShipPosition));
-                // the ship's own name (as the ship selector shows it), " (n)" for a piece cut off it; its distance under it
-                mark.Text.text = (section.Number > 1 ? $"{name} ({section.Number})" : name) + "\n" +
-                                 (distance < 1000f ? $"{distance:0} m" : $"{distance / 1000f:0.0} km");
+                // and how fast that distance changes: + opening, - closing (its speed against the truck along the line to it)
+                var truckAt = FlightModel.ShipPosition;
+                var away = box.center - truckAt;
+                var its = section.Body != null && !section.Body.isKinematic ? section.Body.GetPointVelocity(box.center) : Vector3.zero;
+                float rate = away.sqrMagnitude > 1e-4f ? Vector3.Dot(its - FlightModel.PointVelocity(truckAt), away.normalized) : 0f;
+                string rateText = Mathf.Abs(rate) < 0.05f ? "0.0 m/s" : $"{rate:+0.0;-0.0} m/s";
+                // the ship's own name (as the ship selector shows it), " (n)" for a piece cut off it; its distance and that
+                // speed under it
+                mark.Text.text = (count > 1 ? $"{name} ({section.Number})" : name) + "\n" +
+                                 (distance < 1000f ? $"{distance:0} m" : $"{distance / 1000f:0.0} km") + "  " + rateText;
             }
         }
 
