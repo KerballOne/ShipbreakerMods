@@ -43,7 +43,7 @@ namespace NewtonianPhysics
         }
 
         // Everything is read live except Enabled (checked once in Awake, shown with the game's own
-        // "requires restart" label) and AnglePinning (read when flat cards are scanned, once per shift).
+        // "requires restart" label).
         private static Setting[]? sSettings;
         internal static Setting[] Settings => sSettings ??= new[]
         {
@@ -54,7 +54,6 @@ namespace NewtonianPhysics
             new Setting("NEWTONIAN", "Player Rotation Drag", Plugin.ConfigPlayerRotationDrag),
             new Setting("NEWTONIAN", "Object Drag", Plugin.ConfigObjectDrag),
             new Setting("NEWTONIAN", "Max Velocity (m/s, 0 = no cap)", Plugin.ConfigMaxVelocityMps, true, 0f, 200f, 5f),
-            new Setting("NEWTONIAN", "Work Area Radius Multiplier (0 = no limit)", Plugin.ConfigWorkAreaRadiusMultiplier, true, 0f, 10f, 0.5f, 1),
             new Setting("RECOIL", "Recoil", Plugin.ConfigRecoilEnabled),
             new Setting("RECOIL", "Brake Break (seconds)", Plugin.ConfigBrakeBreak, true, 0f, 5f, 0.1f, 1),
             new Setting("RECOIL", "Saw Cutter Recoil", Plugin.ConfigSawCutterRecoil, true, 0f, 2f, 0.05f, 2),
@@ -63,10 +62,6 @@ namespace NewtonianPhysics
             new Setting("RECOIL", "Grapple Reflection Recoil", Plugin.ConfigGrappleReflectionRecoil, true, 0f, 2f, 0.05f, 2),
             new Setting("RECOIL", "Grapple Reflection Distance (meters)", Plugin.ConfigGrappleReflectionDistance, true, 0f, 50f, 1f),
             new Setting("RECOIL", "Assumed Player Mass (kg)", Plugin.ConfigAssumedPlayerMassKg, true, 50f, 500f, 5f),
-            new Setting("RENDERING FIXES", "Flat Earth Mode", Plugin.ConfigFlatEarthMode),
-            new Setting("RENDERING FIXES", "Angle Pinning (next shift)", Plugin.ConfigAnglePinning),
-            new Setting("RENDERING FIXES", "Pinning Trigger Distance (meters)", Plugin.ConfigTriggerDistanceMeters, true, 50f, 2000f, 50f),
-            new Setting("RENDERING FIXES", "Speed Streak Multiplier", Plugin.ConfigStreamStretchMultiplier, true, 0f, 2f, 0.1f, 1),
         };
 
         private static readonly AccessTools.FieldRef<UnifiedOptionsScreen, OptionsScreenController[]> sScreens =

@@ -25,7 +25,6 @@ namespace NewtonianPhysics
         internal static ConfigEntry<bool> ConfigPlayerRotationDrag = null!;
         internal static ConfigEntry<bool> ConfigObjectDrag = null!;
         internal static ConfigEntry<float> ConfigMaxVelocityMps = null!;
-        internal static ConfigEntry<float> ConfigWorkAreaRadiusMultiplier = null!;
 
         internal static ConfigEntry<bool> ConfigRecoilEnabled = null!;
         internal static ConfigEntry<float> ConfigBrakeBreak = null!;
@@ -35,11 +34,6 @@ namespace NewtonianPhysics
         internal static ConfigEntry<float> ConfigGrappleReflectionRecoil = null!;
         internal static ConfigEntry<float> ConfigGrappleReflectionDistance = null!;
         internal static ConfigEntry<float> ConfigAssumedPlayerMassKg = null!;
-
-        internal static ConfigEntry<bool> ConfigFlatEarthMode = null!;
-        internal static ConfigEntry<bool> ConfigAnglePinning = null!;
-        internal static ConfigEntry<float> ConfigTriggerDistanceMeters = null!;
-        internal static ConfigEntry<float> ConfigStreamStretchMultiplier = null!;
 
         internal static ConfigEntry<KeyboardShortcut> ConfigFireGateBeamKey = null!;
         internal static ConfigEntry<InputControlType> ConfigFireGateBeamBtn = null!;
@@ -53,7 +47,7 @@ namespace NewtonianPhysics
                 "Turns the mod on or off (requires a restart).");
 
             ConfigDebugPrint = Config.Bind("General", "DebugPrint", false,
-                "Prints extra troubleshooting info to the log, and enables the F9 scene-scan diagnostic. Leave off unless asked to turn it on.");
+                "Prints extra troubleshooting info to the log. Leave off unless asked to turn it on.");
 
             ConfigFireGateBeamKey = Config.Bind("General", "FireGateBeam_Key", new KeyboardShortcut(KeyCode.F7),
                 "Forces the rail gate to fire immediately instead of waiting for its normal random chance.");
@@ -65,19 +59,16 @@ namespace NewtonianPhysics
                 "Disables your air brake entirely. Braking on demand is a bit overpowered for a zero-g game - turning it off makes movement more realistically Newtonian: you keep drifting unless something (like recoil, the Grapple Gun pulling you, grabbing something by hand, or MagBoots) actually stops you.");
 
             ConfigPlayerLinearDrag = Config.Bind("Newtonian", "PlayerLinearDrag", false,
-                "Vanilla quietly slows you back down to a crawl over time whenever you're drifting and not actively thrusting, grabbing, or grappled - even with NoBrakes on. Leave this off to remove that ambient drag entirely, so you keep drifting at a constant velocity like real Newtonian motion until something actually stops you. Turn it on to restore vanilla's automatic slowdown.");
+                "Stock quietly slows you back down to a crawl over time whenever you're drifting and not actively thrusting, grabbing, or grappled - even with NoBrakes on. Leave this off to remove that ambient drag entirely, so you keep drifting at a constant velocity like real Newtonian motion until something actually stops you. Turn it on to restore stock's automatic slowdown.");
 
             ConfigPlayerRotationDrag = Config.Bind("Newtonian", "PlayerRotationDrag", false,
-                "Vanilla damps out any tumble/spin you pick up whenever you're not actively steering. Leave this off to let spin persist indefinitely, just like linear drift. Turn it on to restore vanilla's automatic tumble damping.");
+                "Stock damps out any tumble/spin you pick up whenever you're not actively steering. Leave this off to let spin persist indefinitely, just like linear drift. Turn it on to restore stock's automatic tumble damping.");
 
             ConfigObjectDrag = Config.Bind("Newtonian", "ObjectDrag", false,
-                "Vanilla applies drag to loose parts and debris so they settle down over time instead of drifting/spinning forever. Leave this off to remove that drag so objects behave the same as the player - once moving, they keep moving. Turn it on to restore vanilla's object drag.");
+                "Stock applies drag to loose parts and debris so they settle down over time instead of drifting/spinning forever. Leave this off to remove that drag so objects behave the same as the player - once moving, they keep moving. Turn it on to restore stock's object drag.");
 
             ConfigMaxVelocityMps = Config.Bind("Newtonian", "MaxVelocityMps", 200f,
-                "Caps how fast you can drift, in meters per second - also raises how fast your thrusters alone can accelerate you (vanilla's thrust speed is a separate, much lower limit from your overall speed cap, but this setting drives both). Vanilla's overall cap is 20. Set to 0 for no cap at all - though ~200 m/s is a hard engine limit either way.");
-
-            ConfigWorkAreaRadiusMultiplier = Config.Bind("Newtonian", "WorkAreaRadiusMultiplier", 0f,
-                "Scales how far you can roam from the game's designated work areas before the warning/danger zone (which can eventually teleport or hurt you) kicks in. 1 is vanilla, 2 doubles it, etc. Set to 0 to disable the work area limit entirely.");
+                "Caps how fast you can drift, in meters per second - also raises how fast your thrusters alone can accelerate you (stock's thrust speed is a separate, much lower limit from your overall speed cap, but this setting drives both). Stock's overall cap is 20. Set to 0 for no cap at all - though ~200 m/s is a hard engine limit either way.");
 
             ConfigRecoilEnabled = Config.Bind("Recoil", "Enabled", true,
                 "Turns on extra kickback for the Cutter and Grapple Gun.");
@@ -102,20 +93,6 @@ namespace NewtonianPhysics
 
             ConfigAssumedPlayerMassKg = Config.Bind("Recoil", "AssumedPlayerMassKg", 175f,
                 "Your assumed weight (in kg), used to figure out how much of a push's force you feel versus the object.");
-
-            ConfigFlatEarthMode = Config.Bind("Rendering_Fixes", "FlatEarthMode", false,
-                "Distant background objects stay pinned at a constant offset from you instead of receding/approaching like stock, which breaks down at this mod's extended flight range. Turn this on to disable that pinning and restore stock behavior.");
-
-            ConfigAnglePinning = Config.Bind("Rendering_Fixes", "AnglePinning", false,
-                "How distant flat background cards are kept from going edge-on/invisible at extended flight range. Off (default) pins each card to a constant distance from you, like celestial bodies, without touching rotation. On instead locks each card's rotation to the angle it had when pinning activated. Takes effect on the next shift.");
-
-            ConfigTriggerDistanceMeters = Config.Bind("Rendering_Fixes", "TriggerDistance", 250f,
-                "How far (in meters) from the work bay you need to fly before background pinning kicks in.");
-
-            ConfigStreamStretchMultiplier = Config.Bind("Rendering_Fixes", "StreamStretchMultiplier", 0f,
-                "Scales the speed-streak effect. 1 is equivalent to stock behavior, 0 is off.");
-
-            MigratePinningMode();
 
             if (!ConfigEnabled.Value)
             {
@@ -194,43 +171,14 @@ namespace NewtonianPhysics
             Log.LogInfo("NewtonianPhysics: config file changed on disk, reloaded live.");
         }
 
-        // 1.2.x had PinningMode = "angle" / "distance"; it's now the AnglePinning toggle (shown on the
-        // PHYSICS options tab). Carry the old value over and drop the old key from the file.
-        private void MigratePinningMode()
-        {
-            var orphans = Traverse.Create(Config).Property("OrphanedEntries").GetValue<Dictionary<ConfigDefinition, string>>();
-            var old = new ConfigDefinition("Rendering_Fixes", "PinningMode");
-            if (orphans == null || !orphans.TryGetValue(old, out var value)) return;
-            orphans.Remove(old);
-            ConfigAnglePinning.Value = value.Trim().Trim('"').Equals("angle", StringComparison.OrdinalIgnoreCase);
-            Config.Save();
-            Log.LogInfo($"NewtonianPhysics: PinningMode '{value}' carried over to AnglePinning={ConfigAnglePinning.Value}.");
-        }
-
         private void OnDestroy()
         {
             Main.EventSystem.RemoveHandler<GameStateChangedEvent>(OnGameStateChanged);
             _configFileWatcher?.Dispose();
         }
 
-        // Same GameState transition MagBoots/GrabController use to detect the start of a new
-        // shift. Without this, BackgroundParallaxTuning/PlanetGlowFadeTuning/FlatCardBillboarding's
-        // cached Transform references (bay root, planet cards, flat cards) and one-time "already
-        // scanned"/"already pinned" flags all persist as static state across a shift reload -
-        // confirmed via direct testing that abandoning a shift and reloading leaves
-        // FlatCardBillboarding's angle-pinning silently broken (still "pinned" against Transform
-        // references from the PREVIOUS shift's now-destroyed scene, so nothing about the new
-        // shift's actual objects is ever found or touched). Forcing a full reset here fixes all
-        // three systems for a fresh shift, without needing to touch their own per-frame logic.
         private void OnGameStateChanged(GameStateChangedEvent ev)
         {
-            if (ev.GameState == GameSession.GameState.Gameplay && ev.PrevGameState == GameSession.GameState.LoadingComplete)
-            {
-                BackgroundParallaxTuning.ResetState();
-                PlanetGlowFadeTuning.ResetState();
-                FlatCardBillboarding.ResetState();
-            }
-
             // Deferred until here (not part of PatchAll() in Awake()) - see the comment on
             // DragTuning.HierarchyParent_ApplyChildData_Suppress for why patching this method
             // too early crashes HierarchyParent's static cctor.
@@ -261,21 +209,7 @@ namespace NewtonianPhysics
                     ReloadConfigFromDisk();
             }
 
-            FarClipTuning.Tick();
-            SceneDiagnostic.Tick();
             GateFXDebugTrigger.Tick();
-        }
-
-        // Runs after Update/animation/physics-interpolation have all applied this frame's final
-        // camera position - BackgroundParallaxTuning and PlanetGlowFadeTuning both read that
-        // position, so doing it here (rather than in Update) avoids a frame of lag against the
-        // camera's actual rendered position, which was visible as stutter/jitter at high Newtonian
-        // speeds for the former.
-        private void LateUpdate()
-        {
-            BackgroundParallaxTuning.Tick();
-            PlanetGlowFadeTuning.Tick();
-            FlatCardBillboarding.Tick();
         }
 
         private void FixedUpdate()
