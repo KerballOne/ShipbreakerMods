@@ -199,6 +199,7 @@ namespace TheExpanse
 
         static void Steer()
         {
+            if (FlightControls.Suppressed) return;      // paused: no looking around
             var device = InputManager.ActiveDevice;
             bool padHeld = FlightControls.PadHeld(FlightAction.Look);   // Options > Controls > FLIGHT: Look Around
             float yaw = 0f, pitch = 0f, zoom = 0f;

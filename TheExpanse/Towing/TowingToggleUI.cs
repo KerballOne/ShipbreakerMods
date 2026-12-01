@@ -133,7 +133,7 @@ namespace TheExpanse
             if (pressed) Plugin.Towing.Value = !Plugin.Towing.Value;
         }
 
-        static string PadName(InputControlType button)
+        internal static string PadName(InputControlType button)
         {
             var style = InputManager.ActiveDevice?.DeviceStyle;
             bool ps = style == InputDeviceStyle.PlayStation3 || style == InputDeviceStyle.PlayStation4 || style == InputDeviceStyle.PlayStation5;
@@ -151,7 +151,7 @@ namespace TheExpanse
             }
         }
 
-        static RectTransform Child(string name, RectTransform parent, Vector2 anchor, Vector2 position, Vector2 size)
+        internal static RectTransform Child(string name, RectTransform parent, Vector2 anchor, Vector2 position, Vector2 size)
         {
             var go = new GameObject(name, typeof(RectTransform));
             var rect = (RectTransform)go.transform;

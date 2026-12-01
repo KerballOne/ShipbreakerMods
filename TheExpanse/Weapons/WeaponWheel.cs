@@ -68,6 +68,7 @@ namespace TheExpanse
 
         internal static void Tick()
         {
+            if (FlightControls.Suppressed) return;      // paused
             var pad = InputManager.ActiveDevice;
             if (!Open)
             {

@@ -235,6 +235,7 @@ namespace TheExpanse
         // Every frame while seated (from Weapons.Tick).
         internal static void ReadInput()
         {
+            if (FlightControls.Suppressed) return;      // paused
             var pad = InputManager.ActiveDevice;
             bool down = Weapons.Allowed && Weapons.Mode == WeaponMode.Torpedo && !Weapons.Looking
                         && FlightControls.Value(FlightAction.Fire) > 0.5f;

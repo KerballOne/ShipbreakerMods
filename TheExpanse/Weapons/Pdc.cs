@@ -213,7 +213,7 @@ namespace TheExpanse
 
         internal static void ReadAim()
         {
-            if (!Weapons.Aiming) return;
+            if (!Weapons.Aiming || FlightControls.Suppressed) return;
             var pad = InputManager.ActiveDevice;
             float rate = Mathf.Max(1f, Plugin.WeaponsAimSpeed.Value) * Time.unscaledDeltaTime;
             float invert = FlightControls.InvertAim ? -1f : 1f;

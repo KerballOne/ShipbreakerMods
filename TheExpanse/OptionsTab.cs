@@ -68,6 +68,7 @@ namespace TheExpanse
             new Setting("FLIGHT", "Setup Mode", Plugin.FlightSetupMode),
             new Setting("FLIGHT", "Weapons", Plugin.WeaponsEnabled),
             new Setting("FLIGHT", "PDC Aim Assist", Plugin.WeaponsPdcAimAssist) { ActiveWhen = () => Plugin.WeaponsEnabled.Value },
+            new Setting("TOWING", "Grapple Limit (t)", Plugin.TowingGrappleLimit, true, 50f, 2000f, 50f),
             new Setting("ENEMIES", "Enemy Turrets", Plugin.EnemiesEnabled),
             new Setting("ENEMIES", "Player Damage", Plugin.EnemyPlayerDamageOn) { ActiveWhen = () => Plugin.EnemiesEnabled.Value },
             new Setting("ENEMIES", "Damage per Round", Plugin.EnemyDamagePerRound, true, 0f, 100f, 5f)

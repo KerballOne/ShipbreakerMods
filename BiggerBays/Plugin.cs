@@ -216,7 +216,9 @@ namespace BiggerBays
                 if (ev.State == LevelLoadEvent.LoadState.Complete && Enabled.Value)
                 {
                     Reshape();          // sized to the ship, which is now in place
-                    if (CenterShip.Value && ShipCentering.Centered) JackMover.OnShipLoaded();
+                    // a ship centered here, or one spawned outside the bay (another mod's towing: it is brought in later,
+                    // and the jacks are set for it as if it were centered, as the bay is sized)
+                    if (CenterShip.Value && (ShipCentering.Centered || JackMover.ShipOutsideBay())) JackMover.OnShipLoaded();
                 }
             }
             catch (Exception ex) { Log.LogError("[JackMover] " + ex); }

@@ -60,10 +60,14 @@ namespace BiggerBays
         {
             ClearRedraws();
             if (!MeasureShip(out var ship, out int parts)) return;      // no ship in this level (menu, hab)
+            // A ship spawned outside the bay (another mod's towing, say) will be brought in later: the jacks are moved for it
+            // as if it were centered (its box where centering would put it), as the bay is sized for it (BayReshaper).
             if (OutsideBay(ship))
             {
-                Plugin.Log.LogInfo($"[JackMover] the ship is outside the bay ({B(ship)}): the jacks stay where they are.");
-                return;
+                var centered = new Bounds(new Vector3(ShipCentering.BayCenterX, Plugin.BayCenterY.Value,
+                                                      ShipCentering.BackWallZ + Plugin.BackWallGap.Value + ship.extents.z), ship.size);
+                Plugin.Log.LogInfo($"[JackMover] the ship is outside the bay ({B(ship)}): the jacks are moved as if it were centered ({B(centered)}).");
+                ship = centered;
             }
 
             // Where the ship actually ended up, against where the centering aimed (it worked from an estimate of the box).
@@ -119,6 +123,8 @@ namespace BiggerBays
         // ---- ship ---------------------------------------------------------------------------------------------------
         // Overall world-space box of every ship part's mesh renderers. Parts with no renderer count by their position.
         // The ship lies entirely outside the stock bay's floor (back wall to the dry docks' ends, side wall to side wall).
+        internal static bool ShipOutsideBay() => MeasureShip(out var ship, out _) && OutsideBay(ship);
+
         internal static bool OutsideBay(Bounds ship) =>
             ship.max.x < -45.2f || ship.min.x > 34.4f || ship.max.z < ShipCentering.BackWallZ || ship.min.z > 163f;
 

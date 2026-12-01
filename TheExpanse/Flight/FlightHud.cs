@@ -482,6 +482,9 @@ namespace TheExpanse
             bool good;
             string text;
             if (Time.unscaledTime < TowGrapple.StatusUntil) { text = TowGrapple.Status; good = true; }
+            // over the limit, or something that can never be moved (fixed: the Master Jack, the bay, a hull the beam can't free)
+            else if (TowGrapple.Holding && (TowGrapple.LoadTonnes > Mathf.Max(1f, Plugin.TowingGrappleLimit.Value) || TowGrapple.HeldFixed))
+            { text = "MASS EXCEEDS TOWING CAPACITY"; good = false; }
             else if (TowGrapple.Holding) { text = $"HOLDING {TowGrapple.LoadTonnes:N0} T  |  {TowGrapple.State}"; good = true; }
             else
             {
@@ -1067,6 +1070,7 @@ namespace TheExpanse
         static readonly List<TowMark> sTows = new List<TowMark>();
         static readonly Color TowColor = new Color(0.35f, 1f, 0.45f, 0.95f);
         static readonly Color TowHeldColor = new Color(0.8f, 1f, 0.85f, 1f);
+        const float TowMarkerAlpha = 0.5f;
 
         static TowMark NewTowMark()
         {
@@ -1142,6 +1146,7 @@ namespace TheExpanse
                 bool isHeld = held != null && section.Body == held;
                 mark.Rect.localScale = Vector3.one * (isHeld ? 1.25f : 1f);
                 var color = isHeld ? TowHeldColor : TowColor;
+                color.a *= TowMarkerAlpha;          // see-through: the ship behind it shows
                 foreach (var g in mark.Rect.GetComponentsInChildren<Graphic>(true)) if (g.color != color) g.color = color;
                 float distance = Mathf.Sqrt(box.SqrDistance(FlightModel.ShipPosition));
                 // and how fast that distance changes: + opening, - closing (its speed against the truck along the line to it)

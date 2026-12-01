@@ -8,9 +8,10 @@ using UnityEngine.ResourceManagement.AsyncOperations;
 
 namespace TheExpanse
 {
-    // Towing, part 1: in FreePlay with [Towing] Towing on, the ship spawns right in front of the truck (which waits
-    // behind the Master Jack, nose to the bay's open end), ShipGapAhead past its nose, between the forks' long prongs:
-    // outside the bay's floor, so BiggerBays sizes the bay for it as if it were centered and leaves the jacks be.
+    // Towing, part 1: in FreePlay with [Towing] Towing on, the ship spawns out in open space, in a random direction from the
+    // bay, past the village and out of the enemy turrets' reach ([Towing] ShipDistanceKm): you fly the truck (which
+    // waits behind and above the Master Jack) out through the village and tow the ship back. Outside the bay, so
+    // BiggerBays sizes the bay and sets the jacks for it as if it were centered.
     //
     // A ship is built at the spawn point it is handed (ShipRandomizationHelper.SpawnShipAsync), and everything in it
     // (rooms, joints, entities) is made where its parts are as it spawns, so the point is moved before the ship exists.
@@ -41,6 +42,30 @@ namespace TheExpanse
             }
         }
 
+        internal static bool Career
+        {
+            get
+            {
+                try { return SceneLoader.Instance.CurrentLevelData.SessionType == GameSession.SessionType.Career; }
+                catch { return false; }
+            }
+        }
+
+        // Career towing is there once Lou's Space Tow Truck is fully repaired (the story's last use of it) and only in Open
+        // Shift (the Career mode whose timer counts up: no end of shift while you are out with the truck).
+        internal static bool CareerAvailable
+        {
+            get
+            {
+                try
+                {
+                    var profile = PlayerProfileService.Instance?.Profile;
+                    return profile != null && profile.SpaceTruckCompleted && profile.DifficultyMode != null && profile.DifficultyMode.TimerCountsUp;
+                }
+                catch { return false; }
+            }
+        }
+
         [HarmonyPatch(typeof(ShipRandomizationHelper), nameof(ShipRandomizationHelper.SpawnShipAsync))]
         static class MoveSpawnPoint
         {
@@ -55,10 +80,22 @@ namespace TheExpanse
 
         static void Move(ShipPreview shipPreview, ref RigidTransform spawn)
         {
-            if (!Plugin.Enabled.Value || !Plugin.Towing.Value || shipPreview?.ModuleGroup == null || !FreePlay) return;
-            if (ModuleService.Instance != null && ModuleService.Instance.ShipSpawningFromSaveInProgress)
+            if (!Plugin.Enabled.Value || shipPreview?.ModuleGroup == null) return;
+            bool fromSave = ModuleService.Instance != null && ModuleService.Instance.ShipSpawningFromSaveInProgress;
+            string name = shipPreview.ShipName ?? "";
+            // FreePlay: the Towing checkbox. Career: Open Shift with the truck repaired, and the job board's Towing checkbox
+            // for a new ship; a saved Career ship that was taken for towing keeps its truck whatever the checkbox says
+            bool wanted = FreePlay ? Plugin.Towing.Value
+                        : Career && CareerAvailable && (fromSave ? CareerTows.Has(name) : Plugin.CareerTowing.Value);
+            if (!wanted) return;
+            if (fromSave)
             {
-                Plugin.Log.LogInfo("[Towing] the ship comes from a save: left where it was saved, no truck.");
+                // a saved towing game (FreePlayPlus's ship saves): the ship stays where it was saved; the truck comes back
+                // to its own place behind the Master Jack
+                Active = true;
+                ShipName = shipPreview.ShipName ?? "";
+                TowTruck.PlannedNose(out _);        // its place, from the Master Jack where the game put it
+                Plugin.Log.LogInfo($"[Towing] '{ShipName}' comes from a save: left where it was saved; the truck comes with it.");
                 return;
             }
             if (!Measure(shipPreview, spawn, out var box))
@@ -66,23 +103,64 @@ namespace TheExpanse
                 Plugin.Log.LogWarning("[Towing] could not measure the ship; it spawns where the game puts it, no truck.");
                 return;
             }
-            // right in front of the truck: lined up with its nose (the Master Jack's middle across and in height),
-            // ShipGapAhead past it, between the forks' long prongs
-            if (!TowTruck.PlannedNose(out var nose))
+            // the truck's place (behind and above the Master Jack), worked out now while the jack is where the game put it
+            if (!TowTruck.PlannedNose(out _))
             {
                 Plugin.Log.LogWarning("[Towing] no Master Jack in the bay: the ship spawns where the game puts it, no truck.");
                 return;
             }
-            float gap = Mathf.Max(0f, Plugin.TowingShipGap.Value);
-            var target = new Vector3(nose.x, nose.y, nose.z + gap + box.extents.z);
+            // out in open space, in a random direction from the bay, past the village and out of the enemy turrets' reach
+            var bay = SceneLookup.Root(BackgroundConstants.BayRootObjectName);
+            var bayAt = bay != null ? bay.position : Vector3.zero;
+            float distance = Distance(bayAt, box, out string why);
+            // anywhere on that sphere round the bay (a new direction every game)
+            var direction = UnityEngine.Random.onUnitSphere;
+            var target = bayAt + direction * distance;
             var shift = target - box.center;
             spawn = new RigidTransform(spawn.rot, spawn.pos + (float3)shift);
             box.center += shift;
             PlannedBox = box;
             Active = true;
             ShipName = shipPreview.ShipName ?? "";
-            Plugin.Log.LogInfo($"[Towing] '{shipPreview.ShipName}' moved by {shift} to right in front of the truck (its nose at {nose}): " +
-                               $"it reaches x {box.min.x:0} to {box.max.x:0}, z {box.min.z:0} to {box.max.z:0} ({box.size.z:0} m long).");
+            if (Career) CareerTows.Add(ShipName);       // its truck comes back with it every shift
+            Plugin.Log.LogInfo($"[Towing] '{shipPreview.ShipName}' spawns {distance / 1000f:0.0} km from the bay, toward {direction} ({why}): its middle at {box.center}, " +
+                               $"{box.size.x:0} x {box.size.y:0} x {box.size.z:0} m.");
+        }
+
+        const float MinDistance = 3000f, Margin = 500f, RandomExtra = 3200f;
+
+        // How far out: as set ([Towing] ShipDistanceKm), or past the farthest of the village (its stations, ships, the
+        // Polaris: their drawn boxes) by the enemy turrets' reach and a margin, and the ship's own half size.
+        static float Distance(Vector3 bay, Bounds ship, out string why)
+        {
+            float parking = Mathf.Max(5f, Plugin.FlightParkingSphere.Value) * 1000f * 0.8f;
+            if (Plugin.TowingShipDistance.Value > 0f)
+            {
+                why = "as set";
+                return Mathf.Min(Plugin.TowingShipDistance.Value * 1000f, parking);
+            }
+            float village = 0f; int found = 0;
+            foreach (var root in SceneLookup.Roots())
+            {
+                if (root == null) continue;
+                string n = root.name;
+                if (!(n.Contains("SupportStation") || n.Contains("Village") || n.Contains("Polaris") || n.Contains("BGShip"))) continue;
+                found++;
+                foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null) continue;
+                    var b = r.bounds;
+                    float far = Vector3.Distance(bay, b.center) + b.extents.magnitude;
+                    if (far > village) village = far;
+                }
+            }
+            float reach = Plugin.EnemiesEnabled.Value ? Mathf.Max(Plugin.EnemyRange.Value, Plugin.EnemyCloseRange.Value) : 0f;
+            // and a random extra, 0 to RandomExtra, so it is not always the same distance
+            float extra = UnityEngine.Random.Range(0f, RandomExtra);
+            float d = Mathf.Clamp(Mathf.Max(MinDistance, village + reach + Margin + ship.extents.magnitude) + extra, MinDistance, parking);
+            why = $"the village reaches {village / 1000f:0.0} km ({found} group(s) found), turrets reach {reach / 1000f:0.0} km{(Plugin.EnemiesEnabled.Value ? "" : " (off)")}, " +
+                  $"{Margin:0} m margin, {extra / 1000f:0.0} km random extra";
+            return d;
         }
 
         // The ship's box in the world, from its modules' prefabs placed at the spawn point.

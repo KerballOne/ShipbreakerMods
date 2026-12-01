@@ -40,7 +40,7 @@ namespace TheExpanse
             // parsed slots: alternatives of chords of inputs
             public ConfigKey[][][] Parsed = new ConfigKey[Slots][][];
             public string ParsedFrom = "\u0000";
-            public bool Held, WasHeld;
+            public bool Held, WasHeld, Blocked;     // Blocked: held through a pause, not counted until let go
         }
 
         static readonly Action[] sActions =
@@ -265,6 +265,7 @@ namespace TheExpanse
         static float Read(FlightAction id, bool keys, bool pad, bool wheels = true, bool others = true)
         {
             var a = Get(id);
+            if (Suppressed) return 0f;
             Parse(a);
             var device = InputManager.ActiveDevice;
             float best = 0f;
@@ -311,13 +312,23 @@ namespace TheExpanse
         }
 
         // Every frame, before anything reads them: the held state of each action, for WasPressed.
+        // Paused (the pause menu and anything else not in play): no flight input at all, and none for a moment after, so
+        // the button that closes the menu does nothing in flight. Held buttons count as held, so letting one go and
+        // pressing it again is needed for a press.
+        internal static bool Suppressed => GameSession.CurrentGameState != GameSession.GameState.Gameplay || Time.unscaledTime < sPlayAgainAt;
+        static float sPlayAgainAt;
+
         internal static void Frame()
         {
+            if (GameSession.CurrentGameState != GameSession.GameState.Gameplay) sPlayAgainAt = Time.unscaledTime + 0.2f;
             if (FlightControlsMenu.Listening) { foreach (var a in sActions) a.WasHeld = a.Held = true; return; }
+            if (Suppressed) { foreach (var a in sActions) { a.WasHeld = a.Held = false; a.Blocked = true; } return; }
             foreach (var a in sActions)
             {
                 a.WasHeld = a.Held;
-                a.Held = Read(a.Id, true, true, wheels: false) > 0.5f;
+                bool held = Read(a.Id, true, true, wheels: false) > 0.5f;
+                if (a.Blocked) { if (!held) a.Blocked = false; held = false; }
+                a.Held = held;
             }
         }
 

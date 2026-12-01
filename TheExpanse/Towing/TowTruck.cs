@@ -72,6 +72,7 @@ namespace TheExpanse
             sHandle = default;
             sLoading = sTried = false;
             sHaveTarget = false;
+            sPlannedBack = null;
             TowSpawn.Reset();
         }
 
@@ -106,19 +107,41 @@ namespace TheExpanse
         // Where the truck's nose will be, before the truck is made (for placing the ship in front of it): the Master Jack's
         // middle across and in height, the truck's length past the jack's far side (as Build places it).
         const float ModelHalfLength = 13.932f;     // SM_LynxTruck_Base's half length, model units
-        internal static bool PlannedNose(out Vector3 nose)
+        // Its place is worked out once, as the ship spawns (from the Master Jack where the game put it), and kept: BiggerBays
+        // may then move the jack (under the truck, [Towing] TruckAboveJackMeters above it) to fit the ship's bay.
+        static Vector3? sPlannedBack;           // the middle of the truck's tail end, at the jack's middle across
+
+        static bool JackBox(out Bounds box)
         {
-            nose = Vector3.zero;
+            box = default;
             var jack = SceneLookup.Root("PRF_MasterJack_NoSpawner");
             if (jack == null) return false;
-            bool any = false; var box = new Bounds(jack.position, Vector3.zero);
+            bool any = false; box = new Bounds(jack.position, Vector3.zero);
             foreach (var c in jack.GetComponentsInChildren<Collider>(true))
             {
                 if (c == null || c.isTrigger || !c.enabled) continue;
                 if (!any) { box = c.bounds; any = true; } else box.Encapsulate(c.bounds);
             }
+            return true;
+        }
+
+        static bool PlannedBack(out Vector3 back)
+        {
+            back = Vector3.zero;
+            if (sPlannedBack is Vector3 kept) { back = kept; return true; }
+            if (!JackBox(out var box)) return false;
+            back = new Vector3(box.center.x, box.max.y + Mathf.Max(0f, Plugin.TowingTruckAbove.Value), box.max.z + Mathf.Max(0f, Plugin.TowingTruckGap.Value));
+            sPlannedBack = back;
+            Plugin.Log.LogInfo($"[Towing] the truck's place: tail at {back}, {Plugin.TowingTruckAbove.Value:0} m above the Master Jack's top (z {box.max.z:0}, top {box.max.y:0}).");
+            return true;
+        }
+
+        internal static bool PlannedNose(out Vector3 nose)
+        {
+            nose = Vector3.zero;
+            if (!PlannedBack(out var back)) return false;
             float length = 2f * ModelHalfLength * Scale;
-            nose = new Vector3(box.center.x, box.center.y, box.max.z + Mathf.Max(0f, Plugin.TowingTruckGap.Value) + length) + Plugin.TowingTruckOffset.Value;
+            nose = back + new Vector3(0f, 0f, length) + Plugin.TowingTruckOffset.Value;
             return true;
         }
 
@@ -132,15 +155,7 @@ namespace TheExpanse
             var mesh = filter.sharedMesh;
             sMeshBounds = mesh.bounds;
 
-            var jack = SceneLookup.Root("PRF_MasterJack_NoSpawner");
-            if (jack == null) { Plugin.Log.LogError("[Towing] no Master Jack in the bay: no truck."); return; }
-            var jackBox = new Bounds(jack.position, Vector3.zero);
-            bool any = false;
-            foreach (var c in jack.GetComponentsInChildren<Collider>(true))
-            {
-                if (c == null || c.isTrigger || !c.enabled) continue;
-                if (!any) { jackBox = c.bounds; any = true; } else jackBox.Encapsulate(c.bounds);
-            }
+            if (!JackBox(out var jackBox) || !PlannedBack(out var back)) { Plugin.Log.LogError("[Towing] no Master Jack in the bay: no truck."); return; }
             // the layer of the ship's hull, which the suit stands on and the tools aim at (the Master Jack's first collider
             // was on Static, which the suit went straight through)
             int layer = 0;
@@ -159,7 +174,7 @@ namespace TheExpanse
             t.rotation = Quaternion.Euler(0f, Plugin.TowingTruckYaw.Value, 0f) * Quaternion.Euler(0f, 90f, 0f);
             var forward = Forward;
             float half = Length * 0.5f;
-            var middle = new Vector3(jackBox.center.x, jackBox.center.y, jackBox.max.z + Mathf.Max(0f, Plugin.TowingTruckGap.Value) + half);
+            var middle = back + new Vector3(0f, 0f, half);
             t.position = middle - t.rotation * (sMeshBounds.center * Scale) + Plugin.TowingTruckOffset.Value;
 
             sTruck.AddComponent<MeshFilter>().sharedMesh = mesh;

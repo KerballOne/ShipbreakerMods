@@ -4,6 +4,7 @@ using BBI.Unity.Core.Utility;
 using BBI.Unity.Game;
 using BBI.Unity.Game.Data;
 using BBI.Unity.Game.Utilities;
+using Carbon.Audio;
 using HarmonyLib;
 using Unity.Entities;
 using UnityEngine;
@@ -55,6 +56,8 @@ namespace TheExpanse
         internal static Rigidbody? HeldBody => Holding ? sSuit!.GrappledRigidbody : null;
         internal static bool Holding => sSuitRope != null && sSuitRope.IsInitialized && sSuit != null && sSuit.GrappledRigidbody != null;
         internal static float LoadTonnes => Holding ? sSuit!.GrappledRigidbody.mass / 1000f : 0f;
+        // what is held can't be moved at all (kinematic: the bay's fixtures, a hull over the limit)
+        internal static bool HeldFixed => Holding && sSuit!.GrappledRigidbody.isKinematic;
         internal static Vector3 HeldPoint => Holding ? sSuitRope!.EndPoint : Vector3.zero;
         internal static string Status { get; private set; } = "";
         internal static float StatusUntil { get; private set; }
@@ -73,7 +76,12 @@ namespace TheExpanse
                 if (fLineParent?.GetValue(sCopy) is GameObject parent && parent != null) Object.Destroy(parent);
                 Object.Destroy(sCopy.gameObject);
             }
-            sCopy = null; sSuit = null; sSuitRope = null; sEquipped = false;
+            if (sParkLine != null)
+            {
+                if (fLineParent?.GetValue(sParkLine) is GameObject parent && parent != null) Object.Destroy(parent);
+                Object.Destroy(sParkLine.gameObject);
+            }
+            sCopy = null; sParkLine = null; sCopyBody = sParkLineBody = null; sSuit = null; sSuitRope = null; sEquipped = false;
         }
 
         static bool Find()
@@ -257,6 +265,7 @@ namespace TheExpanse
             var body = sSuit!.GrappledRigidbody;
             var part = sSuit.GrappledStructurePart;
             var point = HeldPoint;
+            sSilentUntil = Time.unscaledTime + 0.5f;            // not heard (its line is still drawn: Frame)
             sSuit.OnGrappleReleased();
             if (body == null) return;
             sParked = new ParkedTow { Body = body, Part = part, LocalPoint = body.transform.InverseTransformPoint(point) };
@@ -316,6 +325,7 @@ namespace TheExpanse
             }
             if (p.MadeKinematic) p.Body.isKinematic = false;
             var point = p.Body.transform.TransformPoint(p.LocalPoint);
+            sSilentUntil = Time.unscaledTime + 0.5f;            // taken up again quietly (its line was drawn all along)
             try { mSetHookPoint.Invoke(sSuit, new object?[] { point, p.Body, p.Part }); }
             catch (System.Exception e) { Plugin.Log.LogWarning($"[Towing] grapple: taking the parked tow up again failed: {e.InnerException?.Message ?? e.Message}"); }
             // and under way with it again
@@ -331,30 +341,52 @@ namespace TheExpanse
         internal static void Frame()
         {
             bool holding = Piloting && Holding;
-            var held = holding ? HeldPoint : Vector3.zero;
+            // a parked tow (out of the seat, or the first moments back in it): its beams still drawn, from both legs
+            bool parked = !holding && sParked != null && sParked.Body != null;
+            var point = holding ? HeldPoint : parked ? sParked!.Body.transform.TransformPoint(sParked.LocalPoint) : Vector3.zero;
             foreach (var limb in TowArms.Limbs)
-                if (limb.Kind == TowArms.Kind.Leg) limb.PullTo = holding ? held : (Vector3?)null;
-            DrawCopy(holding);
+                if (limb.Kind == TowArms.Kind.Leg) limb.PullTo = holding || parked ? point : (Vector3?)null;
+            var body = holding ? sSuit!.GrappledRigidbody : parked ? sParked!.Body : null;
+            var part = holding ? sSuit!.GrappledStructurePart : parked ? sParked!.Part : null;
+            var normal = holding ? sSuit!.GrappledRigidbodyNormal : Vector3.up;
+            Draw(ref sCopy, ref sCopyBody, TowTools.RightGrapple, body, part, point, normal);
+            Draw(ref sParkLine, ref sParkLineBody, parked ? TowTools.LeftGrapple : null, body, part, point, normal);
         }
 
-        static void DrawCopy(bool holding)
+        static LaserRope? sParkLine;                    // the left leg's line while the tow is parked (the suit's beam is off)
+        static Rigidbody? sCopyBody, sParkLineBody;
+
+        // A drawn-only line from a leg's grapple gun to the point held on a body (none: taken away).
+        static void Draw(ref LaserRope? line, ref Rigidbody? on, Transform? leg, Rigidbody? body, StructurePart? part, Vector3 point, Vector3 normal)
         {
-            if (!holding || TowTools.RightGrapple == null || TowTruck.Body == null)
+            if (line != null && line.IsInitialized && (leg == null || body == null || body != on))
             {
-                if (sCopy != null && sCopy.IsInitialized) sCopy.ReleaseRope(LaserRope.RopeReleaseType.LetGo);
-                return;
+                sSilentUntil = Time.unscaledTime + 0.25f;
+                line.ReleaseRope(LaserRope.RopeReleaseType.LetGo);
             }
-            if (sCopy == null) sCopy = MakeCopy();
-            if (sCopy == null || mVisuals == null) return;
-            var body = sSuit!.GrappledRigidbody;
-            if (!sCopy.IsInitialized)
+            if (leg == null || body == null || TowTruck.Body == null) return;
+            if (line == null) line = MakeCopy();
+            if (line == null || mVisuals == null) return;
+            if (!line.IsInitialized)
             {
-                sCopy.SetStartAnchorVisualOffsetTransform(TowTools.RightGrapple);
-                var muzzle = TowTools.RightGrapple.position;
-                if (!sCopy.InitializeRope(TowTruck.Body, body, null, sSuit.GrappledStructurePart, muzzle, HeldPoint, false, false,
-                                          new RangeDefinition(0f, 1f), (HeldPoint - muzzle).normalized, sSuit.GrappledRigidbodyNormal)) return;
+                line.SetStartAnchorVisualOffsetTransform(leg);
+                var muzzle = leg.position;
+                sSilentUntil = Time.unscaledTime + 0.25f;
+                if (!line.InitializeRope(TowTruck.Body, body, null, part, muzzle, point, false, false,
+                                         new RangeDefinition(0f, 1f), (point - muzzle).normalized, normal)) return;
+                on = body;
             }
-            try { mVisuals.Invoke(sCopy, null); } catch { }
+            try { mVisuals.Invoke(line, null); } catch { }
+        }
+
+        // Quiet: the beam taken down and put up again around standing up and sitting down is not heard (the game's grapple
+        // sounds are left out for a moment then).
+        static float sSilentUntil;
+
+        [HarmonyPatch(typeof(MasterSFXEvent), nameof(MasterSFXEvent.GetEvent))]
+        static class Quiet
+        {
+            static void Prefix(ref WwiseShortID eventID) { if (Time.unscaledTime < sSilentUntil) eventID = WwiseShortID.Invalid; }
         }
 
         // The right leg's line: a copy of the suit's rope (its settings and look), its own physics off (drawn only).

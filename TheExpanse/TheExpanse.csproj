@@ -25,6 +25,10 @@
     <Reference Include="Carbon.Core"
                HintPath="$(GameDir)\Shipbreaker_Data\Managed\Carbon.Core.dll"
                Private="false" />
+    <!-- Carbon.Audio: the game's Wwise wrapper (WwiseShortID), to quiet the grapple's sounds around a parked tow -->
+    <Reference Include="Carbon.Audio"
+               HintPath="$(GameDir)\Shipbreaker_Data\Managed\Carbon.Audio.dll"
+               Private="false" />
     <Reference Include="UnityEngine"
                HintPath="$(GameDir)\Shipbreaker_Data\Managed\UnityEngine.dll"
                Private="false" />

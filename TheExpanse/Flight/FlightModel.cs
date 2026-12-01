@@ -215,20 +215,24 @@ namespace TheExpanse
         const float ParkedBoundsMargin = 250f;      // m around the parked ship (room for a walk outside)
         static bool sBoundsMoved;
 
-        static bool MoveBoundsTo(Vector3 pivot, Quaternion rotation)
+        static bool MoveBoundsTo(Vector3 pivot, Quaternion rotation, float margin = ParkedBoundsMargin, bool flying = false)
         {
             var box = new Bounds(pivot, Vector3.zero);
             var c = sLocalBox.center; var e = sLocalBox.extents;
             for (int i = 0; i < 8; i++)
                 box.Encapsulate(pivot + rotation * (c + new Vector3((i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z)));
-            box.Expand(2f * ParkedBoundsMargin);
+            box.Expand(2f * margin);
             try
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 Physics.RebuildBroadphaseRegions(box, PhysicsSubdivisions);
                 sBoundsMoved = true;
-                Plugin.Log.LogInfo($"[Flight] collisions now work around the parked ship: physics regions rebuilt around {box.center} " +
-                                   $"({box.size.x:0} x {box.size.y:0} x {box.size.z:0} m) in {watch.Elapsed.TotalMilliseconds:0.0} ms.");
+                sMovedAround = pivot;
+                // (flying: only the first move of a trip out, they follow every 300 m after)
+                if (!flying || !sFollowLogged)
+                    Plugin.Log.LogInfo($"[Flight] collisions now work around the {(flying ? "flying tow truck (they follow it from here)" : "parked ship")}: physics regions rebuilt around {box.center} " +
+                                       $"({box.size.x:0} x {box.size.y:0} x {box.size.z:0} m) in {watch.Elapsed.TotalMilliseconds:0.0} ms.");
+                if (flying) sFollowLogged = true;
                 return true;
             }
             catch (System.Exception ex)
@@ -238,10 +242,33 @@ namespace TheExpanse
             }
         }
 
+        // Under way outside the bay's box: the collision regions go with the ship (out working on a ship to tow, the pieces
+        // and the truck collide), rebuilt around it whenever it has gone FlyingRebuildAfter from where they were last
+        // made; back around the bay once the ship is inside the bay's box again.
+        const float FlyingBoundsMargin = 500f, FlyingRebuildAfter = 300f;
+        static Vector3 sMovedAround;
+        static float sNextBoundsTry;
+        static bool sFollowLogged;
+
+        // The tow truck only: it has no game parts of its own to knock about, and it works on a ship far out. Other ships fly
+        // as before (their loose cargo is carried by the flight; collisions coming back on mid-flight would set off impacts).
+        // Each move: the game's collision damage held off for a few seconds (contacts start all at once around the towed
+        // ship's pieces, which the game would count as impacts), as after parking.
+        static void FollowBounds()
+        {
+            if (!TowTruck.Piloting) return;
+            if (InsidePhysics(sPivot, ShipRotation)) { if (sBoundsMoved) { GuardDamage(); BoundsBack(); } return; }
+            if (sBoundsMoved && (sPivot - sMovedAround).sqrMagnitude < FlyingRebuildAfter * FlyingRebuildAfter) return;
+            if (Time.unscaledTime < sNextBoundsTry) return;
+            GuardDamage();
+            if (!MoveBoundsTo(sPivot, ShipRotation, FlyingBoundsMargin, flying: true)) sNextBoundsTry = Time.unscaledTime + 5f;
+        }
+
         static void BoundsBack()
         {
             if (!sBoundsMoved) return;
             sBoundsMoved = false;
+            sFollowLogged = false;
             try
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -1139,7 +1166,7 @@ namespace TheExpanse
 
         internal static void ReadInput()
         {
-            if (!sFlying) return;
+            if (!sFlying || FlightControls.Suppressed) return;      // paused: no flight input
             var pad = InputManager.ActiveDevice;
             // the inputs as set in Options > Controls > FLIGHT (FlightControls)
             bool keyLook = FlightControls.KeyHeld(FlightAction.Look), padLook = FlightControls.PadHeld(FlightAction.Look);
@@ -1276,6 +1303,7 @@ namespace TheExpanse
             if (!sFlying && !sParked && Throttle <= 0f && Speed < 0.01f && sSpin.magnitude < 1e-4f) { Release(); Plugin.Log.LogInfo("[Flight] the ship has come to rest."); return; }
             float dt = Time.fixedDeltaTime;
             if (dt <= 0f) return;
+            if (!sParked) FollowBounds();
 
             // scaled by what still works on the ship (ShipSystems: 0 with no power or reactor)
             // and by a load on the tow truck's grapple beam (the truck's weight over the truck's and the load's together)

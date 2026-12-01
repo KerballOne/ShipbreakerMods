@@ -165,10 +165,10 @@ namespace TheExpanse
         internal static ConfigEntry<float> SpaceTriggerDistance = null!;
         internal static ConfigEntry<bool> SpaceDebugPrint = null!;
         internal static ConfigEntry<bool> SpaceDust = null!;
-        internal static ConfigEntry<bool> Towing = null!, TowingLog = null!;
+        internal static ConfigEntry<bool> Towing = null!, TowingLog = null!, CareerTowing = null!;
         internal static ConfigEntry<KeyboardShortcut> TowingKey = null!;
-        internal static ConfigEntry<InControl.InputControlType> TowingPadButton = null!;
-        internal static ConfigEntry<float> TowingShipGap = null!, TowingTruckGap = null!, TowingTruckScale = null!, TowingTruckYaw = null!,
+        internal static ConfigEntry<InControl.InputControlType> TowingPadButton = null!, CareerTowingPadButton = null!;
+        internal static ConfigEntry<float> TowingShipDistance = null!, TowingTruckGap = null!, TowingTruckAbove = null!, TowingTruckScale = null!, TowingTruckYaw = null!,
             TowingUiOffsetY = null!, TowingSitDistance = null!;
         internal static ConfigEntry<UnityEngine.Vector3> TowingTruckOffset = null!, TowingSeatPoint = null!;
         internal static ConfigEntry<UnityEngine.Vector3> TowingWorkView = null!;
@@ -451,8 +451,10 @@ namespace TheExpanse
                 "Which way you face in the chair: degrees turned about the chair's up from its forward.");
             FlightCameraDistance = Config.Bind("Flight", "CameraDistance", 0f,
                 "How far the outside view starts from the ship's middle, in meters. 0: 1.3 times the ship's length.");
-            FlightDriveAcceleration = Config.Bind("Flight", "DriveAcceleration", 5f,
+            FlightDriveAcceleration = Config.Bind("Flight", "DriveAcceleration", 12f,
                 "How hard the main drive pushes at full throttle, in meters per second per second (9.8 is 1 g).");
+            if (UnityEngine.Mathf.Approximately(FlightDriveAcceleration.Value, 5f) || UnityEngine.Mathf.Approximately(FlightDriveAcceleration.Value, 9.8f))
+                FlightDriveAcceleration.Value = 12f;   // the old defaults
             FlightRequireWorkingShip = Config.Bind("Flight", "RequireWorkingShip", true,
                 "The ship flies only with what it had when it spawned. No power (its generators, or the reactor's electricity): nothing works. " +
                 "Reactor out (cut off, melting down or shut down): no main drive, the RCS still works. Each thruster, drive mount or RCS block " +
@@ -663,6 +665,12 @@ namespace TheExpanse
             Towing = Config.Bind("Towing", "Towing", false,
                 "FreePlay only (also the Towing checkbox on the FreePlay ship selection screen): the ship spawns just outside the " +
                 "bay, and the Space Tow Truck (Bealuh) waits behind the Master Jack for you to fly out to it.");
+            CareerTowing = Config.Bind("Towing", "CareerTowing", false,
+                "Career, in Open Shift only, once Lou's Space Tow Truck is fully repaired (also the Towing checkbox on the job board): " +
+                "a new ship you take from the job board spawns far out, as in FreePlay towing, and the truck waits by the bay. " +
+                "A ship taken this way keeps its truck through every shift until it is done.");
+            CareerTowingPadButton = Config.Bind("Towing", "CareerToggleControllerButton", InControl.InputControlType.Action3,
+                "Controller button that flips the Towing checkbox on the job board (X: the board's own buttons are A, B and up / down).");
             TowingKey = Config.Bind("Towing", "ToggleKey", new KeyboardShortcut(UnityEngine.KeyCode.T),
                 "Flips the Towing checkbox while the FreePlay ship selection screen is open.");
             TowingPadButton = Config.Bind("Towing", "ToggleControllerButton", InControl.InputControlType.DPadUp,
@@ -670,11 +678,15 @@ namespace TheExpanse
             TowingUiOffsetY = Config.Bind("Towing", "CheckboxOffsetY", 95f,
                 "Height of the Towing checkbox above the bottom center of the FreePlay ship selection screen, in UI units " +
                 "(only without FreePlayPlus: with it, the checkbox sits to the right of its Ghost Ship checkbox).");
-            TowingShipGap = Config.Bind("Towing", "ShipGapAhead", 15f,
-                "Room between the truck's nose and the near end of the ship, which spawns right in front of it, between the forks, " +
-                "in meters.");
+            TowingShipDistance = Config.Bind("Towing", "ShipDistanceKm", 0f,
+                "How far out from the bay the ship to tow spawns, in km, in a random direction (any point on that sphere round the bay). 0 = worked out: past the " +
+                "village (its stations, ships and the Polaris) by the enemy turrets' tracking range and a margin, so nothing fires at it, " +
+                "and at least 3 km. You fly the truck out through the village and tow it back.");
             TowingTruckGap = Config.Bind("Towing", "TruckGapMeters", 6f,
                 "Room between the Master Jack and the truck's tail, in meters.");
+            TowingTruckAbove = Config.Bind("Towing", "TruckAboveJackMeters", 15f,
+                "How far above the Master Jack's top the truck (and the ship spawned in front of it) sits, in meters, so the jack " +
+                "can move under it when BiggerBays sizes the bay for the ship.");
             TowingTruckScale = Config.Bind("Towing", "TruckScale", 2f,
                 "The truck's size: 2 is the truck docked on the claw outside the bay (about 56 m long).");
             TowingTruckYaw = Config.Bind("Towing", "TruckYaw", 0f,
@@ -708,12 +720,16 @@ namespace TheExpanse
                 "How far down the truck's arms view looks, in degrees below straight ahead.");
             TowingCutterRange = Config.Bind("Towing", "CutterRange", 80f, "How far the truck's laser cutters reach, in meters.");
             TowingGrappleRange = Config.Bind("Towing", "GrappleRange", 150f, "How far the truck's grapplers reach, in meters.");
-            TowingGrappleLimit = Config.Bind("Towing", "GrappleLimitTonnes", 2000f, "The most the truck's grapplers can hold, in tonnes.");
+            TowingGrappleLimit = Config.Bind("Towing", "GrappleLimitTonnes", 200f,
+                "The most the truck's grapplers can tow, in tonnes (the truck's own weight by default). Anything heavier stays fixed: the beam pulls the truck to it.");
+            if (UnityEngine.Mathf.Approximately(TowingGrappleLimit.Value, 2000f)) TowingGrappleLimit.Value = 200f;   // the old default
             TowingSectionMin = Config.Bind("Towing", "SectionMinTonnes", 5f,
                 "A piece cut off the towed ship gets its own HUD marker (the ship's name with \" (n)\") when it weighs at least this, in tonnes. " +
                 "The heaviest piece is always marked, by the ship's name alone.");
-            TowingTruckMass = Config.Bind("Towing", "TruckTonnes", 400f,
-                "The truck's weight against what it tows, in tonnes: a load heavier than the truck drags it about more than it is dragged.");
+            TowingTruckMass = Config.Bind("Towing", "TruckTonnes", 200f,
+                "The truck's weight against what it tows, in tonnes: with a load its drive and thrusters push truck / (truck + load) " +
+                "as hard (never under 10%); a load heavier than the truck drags it about more than it is dragged.");
+            if (UnityEngine.Mathf.Approximately(TowingTruckMass.Value, 400f)) TowingTruckMass.Value = 200f;   // the old default
             TowingGrappleView = Config.Bind("Towing", "GrapplerViewPoint3", new UnityEngine.Vector3(-10f, -5.4f, 0.2f),
                 "The truck's grappler view (the fourth view; GRAPPLE mode picks it): where the camera is, in the truck model's own " +
                 "units: under the nose, just ahead of and between the legs (which point back, to the tail), so both grapplers show.");
@@ -739,6 +755,7 @@ namespace TheExpanse
                 "How far the truck's legs may swing toward what they hold, in degrees from pointing straight back; never up into the hull.");
             TowingSitDistance = Config.Bind("Towing", "SitDistance2", 8f,
                 "How close to the truck's seat you have to be for SIT AT THE CONTROLS, in meters (the truck is big; ships use [Flight] SitDistance).");
+            if (UnityEngine.Mathf.Approximately(TowingSitDistance.Value, 16f)) TowingSitDistance.Value = 8f;   // a short-lived default
             TowingLog = Config.Bind("Towing", "Log", true,
                 "Extra lines in the log about towing: where the ship and truck were put, the seat, the bay's open end.");
 
@@ -906,7 +923,7 @@ namespace TheExpanse
             catch (Exception ex) { Log.LogError($"DeckBoots.Tick failed: {ex}"); }
             try { FlightSeat.Tick(); FlightScanner.Tick(); }
             catch (Exception ex) { Log.LogError("[Flight] " + ex); }
-            try { TowingToggleUI.Tick(); TowTruck.Tick(); TowTools.Tick(); TowGrapple.Tick(); TowCutLevels.Tick(); TowSafety.Tick(); }
+            try { TowingToggleUI.Tick(); CareerTowingUI.Tick(); TowTruck.Tick(); TowTools.Tick(); TowGrapple.Tick(); TowCutLevels.Tick(); TowSafety.Tick(); }
             catch (Exception ex) { Log.LogError("[Towing] " + ex); }
             // Wait for the editor to finish writing before reading the file.
             if (sSettingsFileChanged)
