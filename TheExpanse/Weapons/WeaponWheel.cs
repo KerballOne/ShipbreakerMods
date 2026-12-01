@@ -18,14 +18,14 @@ namespace TheExpanse
     //       the segment pointed at, the same way as in the suit;
     //   release: the segment highlighted (its mSelect) picks the mode; the wheel is closed "without swap", so the suit's
     //       tool never changes, and the labels are put back.
-    // Segments clockwise from the top (Weapons.SlotMode): Torpedo, Rail gun, Helm (always at the bottom), PDC; on the tow
+    // Segments clockwise from the top (Weapons.SlotMode): Rail gun, Torpedo, Helm (always at the bottom), PDC; on the tow
     // truck Cutter, Grapple, Helm, PDC (the suit wheel's cutter, grapple, demo and scanner places).
     internal static class WeaponWheel
     {
         static ToolSelectionUIController? sWheel;
         static List<ToolSelectionUIController.ToolHighlight>? sHighlights;
         static float sNextLook;
-        static bool sLogged, sMissingLogged;
+        static bool sMissingLogged;
 
         static readonly FieldInfo? fHighlights = AccessTools.Field(typeof(ToolSelectionUIController), "m_ToolHighlights");
         static readonly FieldInfo? fSelect = AccessTools.Field(typeof(ToolSelectionUIController), "mSelect");
@@ -63,7 +63,7 @@ namespace TheExpanse
             sWheel = null;
             sHighlights = null;
             sNextLook = 0f;
-            sLogged = sMissingLogged = false;
+            sMissingLogged = false;
         }
 
         internal static void Tick()
@@ -102,7 +102,6 @@ namespace TheExpanse
                 if (text != null) text.text = CenterText(slot, kind);
             // the wheel's Highlight refreshes the health bar: kept off
             foreach (var (g, _) in sBarGraphics) if (g != null && g.enabled) g.enabled = false;
-            if (sDumpAt > 0f && Time.unscaledTime >= sDumpAt) { sDumpAt = 0f; DumpLook("seated"); }
             WheelCopy.Mirror();
         }
 
@@ -141,52 +140,6 @@ namespace TheExpanse
                     if (g != null && !(g is TMP_Text)) { sBarGraphics.Add((g, g.enabled)); g.enabled = false; }
         }
 
-        // ---- look diagnostics: every graphic of the wheel, once in the suit and once seated ------------------------
-
-        static float sDumpAt;
-        static bool sSuitDumped;
-        static int sSeatDumps;
-
-        internal static void SuitOpened()
-        {
-            if (sSuitDumped || Open) return;
-            sSuitDumped = true;
-            sSuitDumpAt = Time.unscaledTime + 0.5f;
-        }
-        static float sSuitDumpAt;
-
-        internal static void SuitFrame(ToolSelectionUIController wheel)
-        {
-            if (sSuitDumpAt > 0f && Time.unscaledTime >= sSuitDumpAt) { sSuitDumpAt = 0f; sWheel ??= wheel; DumpLook("suit"); }
-        }
-
-        static void DumpLook(string tag)
-        {
-            try
-            {
-                var wheel = sWheel;
-                if (wheel == null) return;
-                var lines = new List<string>();
-                var canvas = wheel.GetComponentInParent<Canvas>();
-                var cam = canvas != null ? canvas.rootCanvas.worldCamera : null;
-                lines.Add($"[Weapons] wheel look ({tag}): canvas camera '{(cam != null ? cam.name : "none")}' enabled {(cam != null && cam.isActiveAndEnabled)}, " +
-                          $"plane {(canvas != null ? canvas.rootCanvas.planeDistance : 0f):0.##}");
-                var roots = new List<Transform> { wheel.transform };
-                if (fOverlay?.GetValue(wheel) is GameObject overlay && overlay != null && !overlay.transform.IsChildOf(wheel.transform)) roots.Add(overlay.transform);
-                foreach (var root in roots)
-                    foreach (var g in root.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
-                    {
-                        if (g == null || !g.gameObject.activeInHierarchy) continue;
-                        var img = g as UnityEngine.UI.Image;
-                        lines.Add($"[Weapons]   {Path(g.transform, 4)}: {g.GetType().Name} on {g.enabled}, color {g.color.r:0.##} {g.color.g:0.##} {g.color.b:0.##} {g.color.a:0.##}, " +
-                                  $"inherited alpha {g.canvasRenderer.GetInheritedAlpha():0.##}, shader {(g.material != null && g.material.shader != null ? g.material.shader.name : "-")}" +
-                                  $"{(img != null && img.sprite != null ? $", sprite {img.sprite.name}" : "")}");
-                    }
-                foreach (var line in lines) Plugin.Log.LogInfo(line);
-            }
-            catch (System.Exception ex) { Plugin.Log.LogWarning($"[Weapons] wheel look dump failed: {ex.Message}"); }
-        }
-
         static readonly List<(TMP_Text text, string was, int slot)> sAmmo = new List<(TMP_Text, string, int)>();
 
         static string AmmoText(WeaponMode mode) => mode switch
@@ -222,7 +175,6 @@ namespace TheExpanse
             if (!FindWheel()) return;
             var wheel = sWheel!;
             var highlights = sHighlights!;
-            if (!sLogged) { sLogged = true; LogLayout(wheel, highlights); }
 
             sWasDisabled = new bool[highlights.Count];
             for (int i = 0; i < highlights.Count; i++)
@@ -262,7 +214,6 @@ namespace TheExpanse
             int slot = Mathf.Min(Weapons.SlotOf(Weapons.Mode), highlights.Count - 1);
             fSelect?.SetValue(wheel, slot);
             wheel.Highlight(slot);
-            if (sSeatDumps < 3) { sSeatDumps++; sDumpAt = Time.unscaledTime + 0.5f; }
             LateFrame();
         }
 
@@ -281,7 +232,6 @@ namespace TheExpanse
             sCenter.Clear();
             foreach (var (g, enabled) in sBarGraphics) if (g != null) g.enabled = enabled;
             sBarGraphics.Clear();
-            sDumpAt = 0f;
             sTexts.Clear();
             foreach (var go in sShown) if (go != null) go.SetActive(false);
             sShown.Clear();
@@ -367,52 +317,5 @@ namespace TheExpanse
             return false;
         }
 
-        // ---- the one-time layout log -------------------------------------------------------------------------------
-
-        static void LogLayout(ToolSelectionUIController wheel, List<ToolSelectionUIController.ToolHighlight> highlights)
-        {
-            var canvas = wheel.GetComponentInParent<Canvas>();
-            var root = canvas != null ? canvas.rootCanvas : null;
-            var lines = new List<string>
-            {
-                $"[Weapons] tool wheel '{Path(wheel.transform, 8)}', {highlights.Count} segment(s); canvas '{(root != null ? root.name : "none")}' " +
-                $"({(root != null ? root.renderMode.ToString() : "-")}); canvas groups above: " +
-                string.Join(", ", System.Array.ConvertAll(wheel.GetComponentsInParent<CanvasGroup>(true), g => $"{g.name} {g.alpha:0.##}")),
-            };
-            for (int i = 0; i < highlights.Count; i++)
-            {
-                var h = highlights[i];
-                var seg = SegmentRoot(h);
-                lines.Add($"[Weapons]  segment {i} -> {(i < 4 ? Weapons.Names[i] : "unused")}: tool {h.Tool}, disabled {h.Disabled}, " +
-                          $"highlight '{(h.SelectionImage != null ? Path(h.SelectionImage.transform, 3) : "none")}' " +
-                          $"segment '{Path(seg, 3)}'");
-                foreach (var text in seg.GetComponentsInChildren<TMP_Text>(true))
-                    if (text != null)
-                        lines.Add($"[Weapons]    label '{Path(text.transform, 3)}' \"{text.text}\" size {text.fontSize:0}" +
-                                  $"{(Under(text.transform, h) ? " (durability, left alone)" : "")}");
-            }
-            foreach (var line in lines) Plugin.Log.LogInfo(line);
-        }
-
-        static string Path(Transform t, int depth)
-        {
-            var names = new List<string>();
-            for (int i = 0; t != null && i < depth; t = t.parent, i++) names.Add(t.name);
-            names.Reverse();
-            return string.Join("/", names);
-        }
-    }
-
-    // the suit's own wheel, for the one look dump to compare against
-    [HarmonyPatch(typeof(ToolSelectionUIController), nameof(ToolSelectionUIController.SetMenuVisibility))]
-    internal static class ToolSelection_SetMenuVisibility_Look_Patch
-    {
-        private static void Postfix(bool visible) { if (visible) WeaponWheel.SuitOpened(); }
-    }
-
-    [HarmonyPatch(typeof(ToolSelectionUIController), "Update")]
-    internal static class ToolSelection_Update_Look_Patch
-    {
-        private static void Postfix(ToolSelectionUIController __instance) => WeaponWheel.SuitFrame(__instance);
     }
 }

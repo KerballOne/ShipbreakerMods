@@ -32,7 +32,7 @@ namespace TheExpanse
 
         static GrappleCrosshairController? sGrapple;
         static Vector3 sGrappleBase;
-        static bool sGrappleMoved, sGrappleKeptOnAim;
+        static bool sGrappleMoved;
         static readonly Dictionary<RectTransform, Vector3> sGrappleScales = new Dictionary<RectTransform, Vector3>();
 
         internal static bool CuttersReady => sScalpelHud != null && sSawHud != null;
@@ -41,7 +41,7 @@ namespace TheExpanse
         internal static void Reset()
         {
             foreach (var c in sCopies) if (c != null) Object.Destroy(c.gameObject);
-            sCopies.Clear(); sStarted.Clear(); sDeepLogged.Clear();
+            sCopies.Clear(); sStarted.Clear();
             sScalpelHud = sSawHud = null;
             sDriving = sDriveFailed = false; sNextTry = 0f;
             PutGrappleBack();
@@ -133,36 +133,12 @@ namespace TheExpanse
             if (copy == null || mCutterHudUpdate == null || !copy.gameObject.activeInHierarchy || !sStarted.Contains(copy)) return;
             copy.transform.position = scalpel ? sScalpelBase : sSawBase;      // laid out on the screen's middle, as stock
             sDriving = true;
-            if (Plugin.TowingLog.Value && Time.unscaledTime >= (scalpel ? sNextScalpelState : sNextSawState)) LogPassState(scalpel);
             try { mCutterHudUpdate.Invoke(copy, null); }
             catch (System.Exception e)
             {
                 if (!sDriveFailed) { sDriveFailed = true; Plugin.Log.LogWarning($"[Towing] {copy.name}: its update failed: {e.InnerException?.Message ?? e.Message}"); }
             }
             finally { sDriving = false; }
-        }
-
-        // what the stock HUD code sees inside each pass, every 3 s (until confirmed in game)
-        static float sNextScalpelState, sNextSawState;
-
-        static void LogPassState(bool scalpel)
-        {
-            if (scalpel) sNextScalpelState = Time.unscaledTime + 3f; else sNextSawState = Time.unscaledTime + 3f;
-            var tool = Object.FindObjectOfType<CuttingToolController>();
-            string common = tool != null ? $"tool state {tool.State}, fire blocked {tool.IsCutterFireActionBlocked}, overheated {tool.IsOverheated}" : "no tool";
-            if (scalpel)
-            {
-                var s = Object.FindObjectOfType<ScalpelController>();
-                Plugin.Log.LogInfo($"[Towing] scalpel pass: {common}; equipped {s?.IsCurrentEquipment}, target valid {s?.Target.IsValid}, target '{(s?.Target.GameObject != null ? s.Target.GameObject.name : "-")}'.");
-            }
-            else
-            {
-                var c = Object.FindObjectOfType<CuttingController>();
-                var lines = c?.ActiveCutData?.BuffableCutLines;
-                Plugin.Log.LogInfo($"[Towing] saw pass: {common}; equipped {c?.IsCurrentEquipment}, valid targets {c?.AnyValidTargetables}, anything in range {c?.AnythingInRange}, " +
-                                   $"cooling {c?.IsCoolingDown}, cut lines {lines?.Count}, range {c?.ActiveCutData?.Range}, rotation {c?.CutRotation}, " +
-                                   $"clone's lines {(sSawHud != null ? sSawHud.GetComponentsInChildren<CutLineUIObject>(false).Length : -1)} shown.");
-            }
         }
 
         // Every frame (LateUpdate, after the beams are known): each clone moved to its beam; the grapple crosshair to the aim.
@@ -173,85 +149,9 @@ namespace TheExpanse
             Place(sScalpelHud, sScalpelBase, cutters, TowCutter.Scalpel);
             Place(sSawHud, sSawBase, cutters, TowCutter.Saw);
             Grapple();
-            Diagnose(cutters);
         }
 
-        // every 3 s while a tool is in use: what each reticle is doing (until confirmed in game)
-        static float sNextDiagnose;
         static readonly FieldInfo? fCenter = AccessTools.Field(typeof(CuttingUIController), "m_AimedCenterReticleIcon");
-        static readonly FieldInfo? fScalpelImage = AccessTools.Field(typeof(CuttingUIController), "m_ScalpelReticle");
-
-        static void Diagnose(bool cutters)
-        {
-            if (!Plugin.TowingLog.Value || Time.unscaledTime < sNextDiagnose || !(cutters || TowGrapple.InMode)) return;
-            sNextDiagnose = Time.unscaledTime + 3f;
-            var view = LynxCameraController.MainCamera;
-            string context = $"view {FlightCamera.ViewName}, screen {Screen.width}x{Screen.height}, aim on screen {Shown(Pdc.AimPoint)} (the suit camera would put it at {(view != null ? Screen3(view.WorldToScreenPoint(Pdc.AimPoint)) : "-")})";
-            if (cutters)
-            {
-                Plugin.Log.LogInfo($"[Towing] cutter HUDs ({context}):\n  scalpel's: {Seen(sScalpelHud, TowCutter.Scalpel)}\n  saw's: {Seen(sSawHud, TowCutter.Saw)}");
-            }
-            else if (sGrapple != null)
-            {
-                var icon = sGrapple.CrosshairIcon;
-                string hook = TowGrapple.HookPoint is Vector3 hp ? Shown(hp) : "none";
-                Plugin.Log.LogInfo($"[Towing] grapple crosshair ({context}): state {fGrappleState?.GetValue(sGrapple)}, holding {TowGrapple.Holding}, " +
-                                   $"snap point on screen {hook}{(sGrappleKeptOnAim ? " (no snap point in view: kept on the aim)" : "")}, root at {Screen3(sGrapple.transform.position)}; " +
-                                   $"shown: {Pictures(sGrapple.gameObject)}.");
-            }
-        }
-
-        static string Screen3(Vector3 p) => $"({p.x:0}, {p.y:0}{(p.z < 0f ? ", BEHIND" : "")})";
-
-        // a clone: whether it runs, where its beam points on screen, and every picture in it that can be seen
-        static string Seen(CuttingUIController? c, TowCutter.Beam beam)
-        {
-            if (c == null) return "not made";
-            var view = LynxCameraController.MainCamera;
-            string beamAt = (beam.End - beam.From).sqrMagnitude > 0.01f ? Shown(beam.End) : "-";
-            var group = c.GetComponent<CanvasGroup>();
-            return $"active {c.gameObject.activeInHierarchy}, started {sStarted.Contains(c)}, beam end on screen {beamAt}, root at {Screen3(c.transform.position)}, " +
-                   $"own group {(group != null ? $"alpha {group.alpha:0.##} ignores parents {group.ignoreParentGroups}" : "none")}, sibling {c.transform.GetSiblingIndex()} of {(c.transform.parent != null ? c.transform.parent.childCount : 0)}; " +
-                   $"shown: {Pictures(c.gameObject)}";
-        }
-
-        // Every picture under an object that would be drawn (on, not faded, not culled, on the screen), and how many are
-        // left out for which reason.
-        static string Pictures(GameObject root)
-        {
-            int off = 0, faded = 0, culled = 0, offScreen = 0;
-            var shown = new List<string>();
-            foreach (var g in root.GetComponentsInChildren<Graphic>(true))
-            {
-                if (!g.isActiveAndEnabled) { off++; continue; }
-                float alpha = g.color.a * g.canvasRenderer.GetInheritedAlpha() * g.canvasRenderer.GetAlpha();
-                if (alpha < 0.05f) { faded++; continue; }
-                if (g.canvasRenderer.cull) { culled++; continue; }
-                var p = g.rectTransform.position;
-                if (p.x < 0f || p.y < 0f || p.x > Screen.width || p.y > Screen.height) { offScreen++; continue; }
-                var size = Vector2.Scale(g.rectTransform.rect.size, (Vector2)g.rectTransform.lossyScale);
-                if (shown.Count < 12) shown.Add($"'{g.name}' at {Screen3(p)} {size.x:0}x{size.y:0} px alpha {alpha:0.##}");
-            }
-            return (shown.Count == 0 ? "NOTHING" : string.Join(", ", shown)) + $" [left out: {off} off, {faded} faded, {culled} culled, {offScreen} off screen]";
-        }
-
-        // The suit's own cutter HUD, laid out the same way once while you use the cutter on foot: what it shows in stock.
-        static bool sStockLogged;
-
-        [HarmonyPatch(typeof(CuttingUIController), "Update")]
-        static class StockBaseline
-        {
-            static readonly FieldInfo? fSaw = AccessTools.Field(typeof(CuttingUIController), "m_CuttingController");
-
-            static void Postfix(CuttingUIController __instance)
-            {
-                if (sStockLogged || !Plugin.TowingLog.Value || sCopies.Contains(__instance) || TowTruck.Piloting) return;
-                if (!(fSaw?.GetValue(__instance) is CuttingController saw) || !saw.IsCurrentEquipment) return;
-                sStockLogged = true;
-                Plugin.Log.LogInfo($"[Towing] the suit's own cutter HUD on foot, for comparison: root at {Screen3(__instance.transform.position)}; shown: {Pictures(__instance.gameObject)}.");
-                DeepLog(__instance);
-            }
-        }
 
         static void Place(CuttingUIController? copy, Vector3 home, bool on, TowCutter.Beam beam)
         {
@@ -264,30 +164,9 @@ namespace TheExpanse
                 if (g.transform == copy.transform) g.ignoreParentGroups = true;
                 if (g.alpha < 1f) g.alpha = 1f;
             }
-            if (Plugin.TowingLog.Value && sStarted.Contains(copy) && sDeepLogged.Add(copy)) DeepLog(copy);
             if ((beam.End - beam.From).sqrMagnitude < 0.01f || !Project(beam.End, out var p)) return;
             Vector2 center = LynxCameraController.ScreenCenter;
             copy.transform.position = home + new Vector3(p.x - center.x, p.y - center.y, 0f);
-        }
-
-        // once per clone: every group and picture in it, and the canvases and groups above it (until shown in game)
-        static readonly HashSet<CuttingUIController> sDeepLogged = new HashSet<CuttingUIController>();
-
-        static void DeepLog(CuttingUIController copy)
-        {
-            var lines = new List<string>();
-            foreach (var g in copy.GetComponentsInParent<CanvasGroup>(true))
-                lines.Add($"group '{g.name}' alpha {g.alpha:0.##}{(g.ignoreParentGroups ? " own" : "")}");
-            foreach (var c in copy.GetComponentsInParent<Canvas>(true))
-                lines.Add($"canvas '{c.name}' {c.renderMode} enabled {c.enabled} order {c.sortingOrder}");
-            foreach (var g in copy.GetComponentsInChildren<CanvasGroup>(true))
-                lines.Add($"inner group '{g.name}' alpha {g.alpha:0.##}");
-            foreach (var m in copy.GetComponentsInChildren<Graphic>(true))
-                lines.Add($"picture '{m.name}' ({m.GetType().Name}) on {m.isActiveAndEnabled} color {m.color} at {m.rectTransform.position} size {m.rectTransform.rect.size} " +
-                          $"scale {m.rectTransform.lossyScale.x:0.###} cull {m.canvasRenderer.cull} alpha {m.canvasRenderer.GetInheritedAlpha():0.##}");
-            foreach (var m in copy.GetComponentsInChildren<Component>(true))
-                if (m is Mask || m is RectMask2D) lines.Add($"mask on '{m.name}'");
-            Plugin.Log.LogInfo($"[Towing] {copy.name} in detail:\n  " + string.Join("\n  ", lines));
         }
 
         // ---- the grapple's crosshair (the suit's own) -----------------------------------------------------------------------
@@ -358,8 +237,6 @@ namespace TheExpanse
         }
 
         // the crosshair laid out from the screen's middle, as stock, before it is moved to the aim
-        // and its snap onto a target projected with the camera you are looking through (stock projects with the suit's
-        // HUD camera, which stays at the suit's head in the truck's seat: the crosshair moved against the aim)
         // and its snap onto a target put where that target is in the view you see: stock projects it with the suit's own
         // camera, which in the truck's seat is still the suit's head (facing the truck's nose while the grapplers' view
         // faces its tail: the crosshair moved against the aim)
@@ -374,11 +251,10 @@ namespace TheExpanse
             static void Postfix(GrappleCrosshairController __instance)
             {
                 if (!sGrappleMoved || __instance != sGrapple) return;
-                sGrappleKeptOnAim = false;
                 if (fGrappleState?.GetValue(__instance)?.ToString() != "HookableInRange") return;
                 Vector3 at;
                 if (TowGrapple.HookPoint is Vector3 hook && Project(hook, out var p)) at = p;
-                else if (Project(Pdc.AimPoint, out var a)) { at = a; sGrappleKeptOnAim = true; }
+                else if (Project(Pdc.AimPoint, out var a)) at = a;
                 else return;
                 at.z = 0f;
                 if (__instance.CrosshairIcon != null) __instance.CrosshairIcon.rectTransform.position = at;
@@ -402,7 +278,5 @@ namespace TheExpanse
             screen = new Vector3(center.x + local.x / local.z / tanV * half, center.y + local.y / local.z / tanV * half, local.z);
             return true;
         }
-
-        static string Shown(Vector3 world) => Project(world, out var p) ? Screen3(p) : "BEHIND";
     }
 }

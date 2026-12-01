@@ -6,7 +6,7 @@ using UnityEngine.ResourceManagement.AsyncOperations;
 
 namespace TheExpanse
 {
-    // Towing, part 2: Lou's Space Truck, parked right behind the Master Jack (on the open end's side), nose toward the
+    // Towing, part 2: the Space Tow Truck (Bealuh), parked right behind the Master Jack (on the open end's side), nose toward the
     // ship waiting outside. It is the full model from the Hab's truck restoration screen (addressable
     // MAS_LynxTruck_Base, its SM_LynxTruck_Base mesh), drawn at [Towing] TruckScale (2: the size of the truck docked on
     // the claw outside the bay, about 56 m long), with a mesh collider of the same mesh (walkable) on a body held still
@@ -14,14 +14,14 @@ namespace TheExpanse
     //
     // The model's own axes: nose at -X (the grabber arms), the drive's bell at +X, up +Y, the cab window on the +Z (right) side.
     // The truck is a ship of its own to the rest of the mod: ShipSetup takes it as "the ship" (ships.json entry
-    // "Lou's Space Truck", positions in the truck's frame), so seats, RCS blocks and drives are set up on it as on any
+    // "Space Tow Truck", positions in the truck's frame), so seats, RCS blocks and drives are set up on it as on any
     // ship, and it flies with the same controls, views and HUD. With nothing set up it has a seat outside the front cab
     // window ([Towing] SeatPoint) and a drive at its bell.
     internal static class TowTruck
     {
         const string TruckGuid = "11b26986c9545a543955bca2ac08e05b";        // MAS_LynxTruck_Base.prefab
         const string MeshObject = "SM_LynxTruck_Base";
-        internal const string Model = "Lou's Space Truck";
+        internal const string Model = "Space Tow Truck";  // its own name: Bealuh
         const float WaitAfterSpawn = 3f;                                     // s: BiggerBays moves the jacks after the spawn
 
         // the model's drive bell (model units): the middle of its mouth and its width
@@ -84,7 +84,7 @@ namespace TheExpanse
             {
                 sLoading = true;
                 sHandle = Addressables.LoadAssetAsync<GameObject>(TruckGuid);
-                Plugin.Log.LogInfo("[Towing] loading Lou's Space Truck.");
+                Plugin.Log.LogInfo("[Towing] loading the Space Tow Truck.");
                 return;
             }
             if (!sHandle.IsDone) return;
@@ -185,7 +185,7 @@ namespace TheExpanse
                 sCollider.sharedMesh = body;
             }
 
-            Plugin.Log.LogInfo($"[Towing] Lou's Space Truck at {Center}, {Length:0} m long, nose along {forward}; the Master Jack reaches z {jackBox.max.z:0} " +
+            Plugin.Log.LogInfo($"[Towing] the Space Tow Truck at {Center}, {Length:0} m long, nose along {forward}; the Master Jack reaches z {jackBox.max.z:0} " +
                                $"(its box {jackBox.size.x:0} x {jackBox.size.y:0} x {jackBox.size.z:0} m), layer {LayerMask.LayerToName(layer)} ({layer}); " +
                                $"materials: {(renderer != null ? string.Join(", ", System.Array.ConvertAll(renderer.sharedMaterials, m => m != null ? m.name + " (" + (m.shader != null ? m.shader.name : "no shader") + ")" : "none")) : "none")}.");
             TowLights.Build(t);

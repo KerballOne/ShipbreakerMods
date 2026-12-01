@@ -209,6 +209,7 @@ namespace TheExpanse
 
         internal static void Reset()
         {
+            FlightHints.Reset();
             if (sCanvas != null) Object.Destroy(sCanvas);
             if (sShadowed != null) Object.Destroy(sShadowed);
             foreach (var m in sGlows.Values) if (m != null) Object.Destroy(m);
@@ -273,6 +274,7 @@ namespace TheExpanse
             ShowEnemyMarkers();
             ShowThreat();
             ShowClock(readout && FlightCamera.HudHidden);
+            FlightHints.Frame(readout && FlightSeat.Seated);
         }
 
         // The shift clock, as on the suit HUD: copied from the game's timer text while the suit HUD is faded out (outside

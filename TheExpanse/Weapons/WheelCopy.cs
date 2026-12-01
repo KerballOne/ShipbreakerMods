@@ -24,7 +24,6 @@ namespace TheExpanse
         }
 
         static Copy? sWheel, sBackdrop;
-        static bool sLogged;
 
         internal static void Reset()
         {
@@ -53,14 +52,6 @@ namespace TheExpanse
                 c.Hidden.alpha = 0f;
             }
             Mirror();
-            if (Plugin.TowingLog.Value)
-            {
-                int drawn = 0, total = 0;
-                foreach (var g in sWheel.Root.GetComponentsInChildren<Graphic>(true)) { total++; if (g.enabled && g.isActiveAndEnabled && g.color.a > 0.01f) drawn++; }
-                var leftCanvas = sWheel.Root.GetComponentInChildren<Canvas>(true);
-                Plugin.Log.LogInfo($"[Weapons] wheel copy shown: root active {sWheel.Root.activeInHierarchy}, {drawn} of {total} pictures drawn, " +
-                                   $"canvas left in it: {(leftCanvas != null ? leftCanvas.name : "none")}, group alphas [{string.Join(",", System.Linq.Enumerable.Select(sWheel.Root.GetComponentsInChildren<CanvasGroup>(true), x => x.alpha.ToString("0.##")))}].");
-            }
             return true;
         }
 
@@ -177,13 +168,6 @@ namespace TheExpanse
                 rect.anchoredPosition = new Vector2(local.x, local.y) * k;
                 rect.localScale = Vector3.one * size * k;
                 rect.localRotation = Quaternion.identity;
-            }
-            if (!sLogged)
-            {
-                sLogged = true;
-                Plugin.Log.LogInfo($"[Weapons] wheel copy: '{source.name}' copied onto the flight HUD ({copy.Pieces.Count} pieces, {copy.Pictures.Count} pictures); " +
-                                   $"its canvas '{(theirs != null ? theirs.name : "-")}' ({(theirs != null ? theirs.renderMode.ToString() : "-")}, scale {theirScale:0.###}) to ours (scale {ourScale:0.###}); " +
-                                   $"at {rect.anchoredPosition}, size {rect.sizeDelta}, scale {rect.localScale.x:0.###}.");
             }
             return copy;
         }

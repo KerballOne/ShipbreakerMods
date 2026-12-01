@@ -48,8 +48,8 @@ namespace TheExpanse
         static readonly WeaponMode[] ShipKeys = { WeaponMode.Helm, WeaponMode.Pdc, WeaponMode.Torpedo, WeaponMode.RailGun };
         static readonly WeaponMode[] TruckKeys = { WeaponMode.Helm, WeaponMode.Cutter, WeaponMode.Grapple, WeaponMode.Pdc };
         internal static WeaponMode KeyMode(int key) => (TowTruck.Present ? TruckKeys : ShipKeys)[Mathf.Clamp(key, 0, 3)];
-        // The wheel's four segments, clockwise from the top: the same order, turned so HELM is always at the bottom.
-        static readonly WeaponMode[] ShipSlots = { WeaponMode.Torpedo, WeaponMode.RailGun, WeaponMode.Helm, WeaponMode.Pdc };
+        // The wheel's four segments, clockwise from the top: rail gun (top), torpedoes (right), HELM (bottom), PDC (left), as the truck's.
+        static readonly WeaponMode[] ShipSlots = { WeaponMode.RailGun, WeaponMode.Torpedo, WeaponMode.Helm, WeaponMode.Pdc };
         // the truck's as the suit's own wheel: the cutter and grapple where the suit has them, HELM at the bottom (the demo
         // charges' place), PDC on the left (the scanner's)
         static readonly WeaponMode[] TruckSlots = { WeaponMode.Cutter, WeaponMode.Grapple, WeaponMode.Helm, WeaponMode.Pdc };

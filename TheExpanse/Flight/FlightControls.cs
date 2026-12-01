@@ -324,6 +324,16 @@ namespace TheExpanse
             return "UNBOUND";
         }
 
+        // The first input (or chord) bound to an action: the pad's slot, or the first keyboard/mouse slot that has one.
+        internal static ConfigKey[]? FirstChord(FlightAction id, bool pad)
+        {
+            var a = Get(id);
+            Parse(a);
+            for (int i = 0; i < Slots; i++)
+                if ((i == PadSlot) == pad && a.Parsed[i].Length > 0) return a.Parsed[i][0];
+            return null;
+        }
+
         internal static string InputName(ConfigKey key)
         {
             switch (key)

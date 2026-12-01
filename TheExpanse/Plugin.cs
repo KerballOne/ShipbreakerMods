@@ -112,6 +112,7 @@ namespace TheExpanse
         internal static ConfigEntry<float> PlumeLightLumens = null!;
         internal static ConfigEntry<float> PlumeTestThrottle = null!;
         internal static ConfigEntry<bool> FlightControl = null!;
+        internal static ConfigEntry<bool> FlightHints = null!;
         internal static ConfigEntry<float> FlightSitDistance = null!;
         internal static ConfigEntry<UnityEngine.Vector3> FlightSeatOffset = null!;
         internal static ConfigEntry<float> FlightSeatYaw = null!;
@@ -440,6 +441,8 @@ namespace TheExpanse
                 "Fly the ship: near any command chair, press Interact to sit at the controls, and Interact again to get up. " +
                 "V (D-pad right) switches between the outside, nose and seat views; hold the right mouse button or the View button " +
                 "to look around and zoom. The controls are in the README.");
+            FlightHints = Config.Bind("Flight", "KeyHints", true,
+                "While flying, show which key or button does what for the current mode, in the suit HUD's own prompt style, bottom left.");
             FlightSitDistance = Config.Bind("Flight", "SitDistance", 2.5f,
                 "How close to a command chair you have to be to sit in it, in meters.");
             FlightSeatOffset = Config.Bind("Flight", "SeatOffset", new UnityEngine.Vector3(0f, 0.9f, 0f),
@@ -659,7 +662,7 @@ namespace TheExpanse
 
             Towing = Config.Bind("Towing", "Towing", false,
                 "FreePlay only (also the Towing checkbox on the FreePlay ship selection screen): the ship spawns just outside the " +
-                "bay, and Lou's Space Truck waits behind the Master Jack for you to fly out to it.");
+                "bay, and the Space Tow Truck (Bealuh) waits behind the Master Jack for you to fly out to it.");
             TowingKey = Config.Bind("Towing", "ToggleKey", new KeyboardShortcut(UnityEngine.KeyCode.T),
                 "Flips the Towing checkbox while the FreePlay ship selection screen is open.");
             TowingPadButton = Config.Bind("Towing", "ToggleControllerButton", InControl.InputControlType.DPadUp,
