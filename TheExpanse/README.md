@@ -69,18 +69,19 @@ Sit in any command chair on the ship (near it, press Interact) and you are at th
 
 - **Side thrusters:** W A S D, Space up, C or Shift down / left stick, A up, B down.
 - **Turn:** move the mouse / right stick. **Roll:** Q and E / the stick clicks (L3, R3), as on the suit.
-- **Main drive:** mouse wheel / right and left triggers. **Z** full throttle, **X** (D-pad down) cut.
+- **Main drive:** mouse wheel / right and left triggers, 12 m/s² (about 1.2 g) at full throttle. **Z** full throttle, **X** (D-pad down) cut.
 - **Brake** (thrusters against the drift): Left Ctrl, or Q and E together / both stick clicks together, as on the suit.
-- **Hold attitude** (thrusters stop any spin you did not ask for): T / D-pad up, on by default.
-- **Flip and burn:** G / D-pad left. The ship turns tail-first, burns down to a crawl and stops on its thrusters. Press again, or touch the throttle, to cancel.
+- **Hold attitude** (thrusters stop any spin you did not ask for): G / D-pad left, at the HELM, on by default.
+- **Flip and burn:** B / LB. The ship turns tail-first, burns down to a crawl and stops on its thrusters. Press again, or touch the throttle, to cancel.
+- **Scanner:** the suit's own, as on foot: T / D-pad up turns it on, its mode buttons (LB / RB, the mouse wheel and buttons) cycle its modes, and while it is on those buttons do only the scanner. It looks out of the view you see.
 - **Weapon wheel:** hold R / Y, point at a slice, let go (as the suit's tool wheel), or press 1-4: HELM, PDC, TORP, RAIL. The wheel is the suit's own, drawn over the flight views: RAIL at the top, TORP right, HELM at the bottom, PDC left.
 - **Views:** V / RB: outside, nose, seat. Outside, hold the right mouse button / Back button to orbit and zoom. The nose view opens zoomed in 2x; hold the right mouse button + wheel / Back + triggers to zoom it (up to 8x).
 
-**Key hints.** While you fly, the inputs show in the suit HUD's own prompt style, with the game's key and button pictures for the keyboard or the controller (whichever you used last), and follow your bindings: flying bottom left (throttle, cut throttle, brake, roll, pitch / yaw, RCS thrust, hold attitude, flip and burn), the seat, view and weapon wheel bottom right, with the selected weapon's own inputs on top. A small down triangle under a button means hold it. Turn them off with **Control Hints** in **Options > Controls**.
+**Key hints.** While you fly, the inputs show in the suit HUD's own prompt style, with the game's key and button pictures for the keyboard or the controller (whichever you used last), and follow your bindings: flying bottom left (throttle, cut throttle, brake, roll, RCS thrust, and at the HELM pitch / yaw and hold attitude, flip and burn), the seat, view, zoom, scanner and weapon wheel bottom right, with the selected weapon's own inputs on top. A small down triangle under a button means hold it. Turn them off with **Control Hints** in **Options > Controls**.
 
 **Invert.** **Options > Controls** has **Invert Flight** (pitching the ship) and **Invert Aim** (the PDC reticle) under the game's Invert Y; each follows Invert Y until you set it.
 
-The flight HUD hides while the game is paused.
+The flight HUD hides while the game is paused, and no flight input works in the pause menu (a button still held as it closes does nothing until let go).
 
 **Changing the controls.** Every flight input has a row in **Options > Controls > FLIGHT**, next to the game's own categories, laid out like them: a key, a second key and a controller button, with the game's key and button pictures. Select a slot and hold the new key or button for a second; a short press of Esc (B) cancels, Backspace or Delete clears the slot. As on the suit, the brake has a second row (Simultaneous Button Only): with something in it, that input and the brake's own in the same column brake only when held together. Changes are kept with the screen's Save, dropped with Discard, and Reset to Defaults puts the flight inputs back too.
 
@@ -166,16 +167,24 @@ The setup keys work in the bay or with the ship stopped wherever it is (not whil
 
 **Space.** The work area's limits are lifted for the flight, the planet, Moon and Sun stay put in the sky however far you go, and the game's space dust is off (see **[Space]**). The bay's light jacks are let go when the ship first moves, so the hull pushes them aside; the Master Jack (the Hab) stays put and stops the ship like a wall.
 
-## Towing (FreePlay)
+## Towing
 
-Tick **Towing** on the FreePlay ship selection screen (T / D-pad up). The ship spawns outside the bay, and the Space Tow Truck (its own name: Bealuh) waits behind the Master Jack. Fly out to the ship, cut it into pieces you can move, and drag them back into the bay through hostile space. Only the truck can be flown in this mode.
+Fly the Space Tow Truck (its own name: Bealuh) out to a derelict far beyond the village, cut it into pieces you can move, and tow them back into the bay through hostile space. Only the truck can be flown in this mode.
 
-- **The truck.** Sit at its cab (Interact, within 8 m) and fly it with the flight controls above. Its weapon wheel is the suit's: CUTR at the top, GRPL right, HELM at the bottom, PDC left. Headlights and belly floodlights light the work.
-- **Cutters (CUTR).** The truck's front arms carry the suit's own cutters and swing to where you aim, seen from the cutters view: the right arm's scalpel fires with the left mouse button / RT, the left arm's saw with the right mouse button / LT, and G / D-pad right turns the saw's cut. Both show the suit's own reticles, with its cut lines, edge dots and cool-down.
-- **Grapplers (GRPL).** The truck's legs carry the suit's own grapple, aimed from the grapplers view looking back: fire it, pull with it and let go with B / LB, with the suit's own crosshair. The truck tows what it holds behind it (up to 2,000 t, within 150 m).
-- **Markers.** Every piece of the ship over 5 t gets a marker with its distance: the heaviest by the ship's name, the others numbered ("NAME (2)"); the one held is brighter.
+- **FreePlay:** tick **Towing** on the ship selection screen (T / D-pad up).
+- **Career:** in **Open Shift**, once Lou's Space Tow Truck is fully repaired, tick **Towing** on the job board (T / X) before taking a new ship. That ship keeps its truck every shift until it is done; with the ship in progress selected, the box shows its own state, locked.
 
-Tunable in **[Towing]** (ranges, the grapplers' limit, lights, the truck's size and views).
+The ship spawns at a random point on a sphere round the bay: past the farthest of the village, the enemy turrets' tracking range and a margin, plus up to 3.2 km more (about 12.5 to 16 km with the defaults; `[Towing] ShipDistanceKm` sets it instead). The truck waits 15 m above the Master Jack, and BiggerBays sizes the bay and sets the jacks for the ship as if it were already in it.
+
+- **The truck.** Sit in its cab (Interact, within 8 m) and fly it with the flight controls above. Its weapon wheel is the suit's: CUTR at the top, GRPL right, HELM at the bottom, PDC left. Headlights and belly floodlights light the work. At its controls your suit takes no harm.
+- **Cutters (CUTR).** As on the suit: one cutter in use, the scalpel (right arm) or the saw (left arm), swapped with G / D-pad right; it cuts with the left mouse button / RT, and the saw's cut turns with the right mouse button / LT. Both cut along your line of sight, exactly where the suit's own reticle (which snaps onto what it will cut) shows; the arm not in use swings out of the way. On the towed ship everything cuts at level 1 from the truck, and no scalpel cut takes longer than 5 s. The cutters view opens zoomed in 1.5x.
+- **Grapplers (GRPL).** The truck's legs carry the suit's own grapple, aimed from the grapplers view looking back: fire it, pull with it (LT / right mouse) and let go with B / LB. It tows up to the truck's own weight (200 t, **Grapple Limit** in the mod's options tab); anything heavier, or fixed like the Master Jack, shows MASS EXCEEDS TOWING CAPACITY in red and pulls the truck to it instead. Only the piece you hook is freed to move: the rest of the ship doesn't budge when you bump it, and a piece let go is fixed again once it has settled.
+- **Towing.** The load swings and settles on the beam, speeds up with the truck, and slows the truck down: its drive and thrusters push truck / (truck + load) as hard (half with a 200 t load). In a flip and burn the beam is a tow line while the truck turns, so the load isn't dragged round with it. Stand up while towing and the load rides with the truck as it parks, its beams still drawn; sit down and the grapple takes it up again.
+- **Collisions out there.** The game only collides things near the bay; the collision area goes with the truck while you fly it, so the pieces and the truck collide kilometers out too.
+- **Markers.** Every piece of the ship over 5 t gets a see-through marker with its distance and how fast that distance changes: the ship's name, numbered ("NAME (1)", "NAME (2)") once it is in pieces; the one held is brighter. Under the weapon name the grapple's state shows: green while it can hook or holds, red otherwise.
+- **The suit's part info and scanner** work at the truck's controls, as on foot.
+
+Tunable in **[Towing]** (ranges, distances, the grapple's damping, lights, the truck's weight, size and views).
 
 ## Settings file
 
@@ -237,7 +246,7 @@ Saving the file while the game is running applies the change within a second.
 - **FlightControl** (default true): sit in a command chair to fly the ship. Also in the options menu.
 - **KeyHints** (true): the key hints while flying. Also **Control Hints** in Options > Controls.
 - **SitDistance** (2.5), **SeatOffset**, **SeatYaw**: how close to a chair you sit down, and where and which way you sit.
-- **DriveAcceleration** (5), **ThrusterAcceleration** (1), **TurnAcceleration** (10), **MaxTurnRate** (20), **MouseSensitivity** (1): how the ship flies.
+- **DriveAcceleration** (12), **ThrusterAcceleration** (1), **TurnAcceleration** (10), **MaxTurnRate** (20), **MouseSensitivity** (1): how the ship flies.
 - **CameraDistance** (0): how far the outside view starts; 0 = 1.3 times the ship's length.
 - **AboardPull** (1): out of the seat, how strongly the drive's push pulls you toward the stern; 0 = no artificial gravity.
 - **StandHeight** (1.6): how high above the deck the deck boots hold you, in meters.
@@ -252,7 +261,10 @@ Saving the file while the game is running applies the change within a second.
 
 **[Towing]** (the main ones; the rest are explained in the settings file)
 - **Towing** (false): the FreePlay Towing checkbox. **ToggleKey** (T), **ToggleControllerButton** (DPadUp) flip it on the ship selection screen.
-- **CutterRange** (80), **GrappleRange** (150), **GrappleLimitTonnes** (2000), **TruckTonnes** (400): the truck's tools and weight.
+- **CareerTowing** (false): the job board's Towing checkbox (Open Shift, truck repaired). **CareerToggleControllerButton** (Action3, X) flips it; ToggleKey too.
+- **ShipDistanceKm** (0): how far out the ship spawns; 0 works it out (past the village and the turrets' reach, plus up to 3.2 km at random).
+- **TruckAboveJackMeters** (15): how high above the Master Jack the truck waits.
+- **CutterRange** (80), **GrappleRange** (150), **GrappleLimitTonnes** (200), **TruckTonnes** (200), **GrappleDamping** (1.5): the truck's tools, weight and how fast a towed load settles.
 - **SectionMinTonnes** (5): the smallest piece of the ship that gets its own marker.
 - **Lights** (true), **HeadlightLumens**, **FloodlightLumens**: the truck's lights.
 

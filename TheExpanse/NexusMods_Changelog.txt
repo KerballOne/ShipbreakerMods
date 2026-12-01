@@ -2,12 +2,25 @@ Changelog for the TheExpanse page on NexusMods. One block per version: the first
 enter, the lines under it are the changelog lines.
 
 
-0.8.4
-Towing (FreePlay): tick Towing on the ship selection screen (T / D-pad up). The ship spawns outside the bay and the Space Tow Truck waits behind the Master Jack: cut the ship apart and drag the pieces into the bay through hostile space. Only the truck can be flown.
-The truck's arms carry the suit's own cutters: the scalpel (left mouse / RT) and the saw (right mouse / LT, G / D-pad right turns its cut), with the suit's own reticles, aimed from a cutters view.
-The truck's legs carry the suit's own grapple, aimed from a grapplers view: it tows what it holds (up to 2,000 t), with the suit's own crosshair; B / LB lets go.
-Every piece of the towed ship over 5 t gets a marker: the heaviest by the ship's name, the others numbered.
-Key hints while flying, in the suit HUD's prompt style with the game's key and button pictures: flying bottom left, the seat, view and weapons bottom right with the selected weapon's own inputs; a down triangle under a button means hold it. Control Hints in Options > Controls turns them off.
+0.9.0
+Towing: fly the Space Tow Truck (Bealuh) out to a derelict 12.5 to 16 km away, at a random point past the village and the enemy turrets' reach, cut it apart and tow the pieces back into the bay through hostile space. Only the truck can be flown.
+Towing in FreePlay: tick Towing on the ship selection screen (T / D-pad up).
+Towing in Career: in Open Shift, once Lou's Space Tow Truck is fully repaired, tick Towing on the job board (T / X) before taking a new ship; that ship keeps its truck every shift, and the box shows it locked while it is selected.
+The truck waits 15 m above the Master Jack; BiggerBays sizes the bay and sets the jacks for the far ship as if it were in it.
+The truck's cutters work like the suit's: the scalpel (right arm) or the saw (left arm), swapped with G / D-pad right, cut with left mouse / RT, the saw's cut turned with right mouse / LT. They cut along your line of sight where the suit's own reticle shows; the arm not in use swings aside.
+From the truck the towed ship cuts at level 1, and no scalpel cut takes longer than 5 s. Your suit takes no harm at the truck's controls.
+The truck's grapplers are the suit's own grapple: they tow up to the truck's weight (200 t, Grapple Limit in the mod's options tab); heavier or fixed things show MASS EXCEEDS TOWING CAPACITY in red.
+Only the piece you hook is freed to move: bumping the rest of the ship does nothing, and a piece let go is fixed again once it settles.
+A towed load swings and settles on the beam, speeds up with the truck and slows it (half the push with a 200 t load); in a flip and burn the beam is a tow line while the truck turns.
+Stand up while towing and the load rides with the truck as it parks, its beams still drawn; sit down and the grapple takes it up again.
+Collisions work around the flying truck kilometers out, so pieces and the truck don't pass through each other.
+Every piece of the towed ship over 5 t gets a see-through marker with its distance and closing speed; the grapple's state shows under the weapon name, green or red.
+The suit's scanner works from any seat (T / D-pad up, its own mode buttons), and the suit's part info shows in the truck's cutter and grapple modes.
+FreePlayPlus ship saves bring the truck back.
+The main drive pushes 12 m/s² (about 1.2 g) by default.
+Hold Attitude is G / D-pad left at the HELM; Flip and Burn is B / LB.
+Nothing in flight answers to the pause menu, and a button held as it closes does nothing until let go.
+Key hints while flying, in the suit HUD's prompt style with the game's key and button pictures: flying bottom left, the seat, view, zoom, scanner and weapons bottom right with the selected weapon's own inputs; a down triangle under a button means hold it. Control Hints in Options > Controls turns them off.
 Invert Flight and Invert Aim in Options > Controls, under the game's Invert Y.
 The weapon wheel is the suit's own, drawn over the flight views: RAIL at the top, TORP right, HELM at the bottom, PDC left.
 Looking around on the controller is the Back button alone (not any menu button).
