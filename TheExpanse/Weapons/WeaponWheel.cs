@@ -59,6 +59,7 @@ namespace TheExpanse
         internal static void Reset()
         {
             Close(cancel: true);
+            WheelCopy.Reset();
             sWheel = null;
             sHighlights = null;
             sNextLook = 0f;
@@ -102,6 +103,7 @@ namespace TheExpanse
             // the wheel's Highlight refreshes the health bar: kept off
             foreach (var (g, _) in sBarGraphics) if (g != null && g.enabled) g.enabled = false;
             if (sDumpAt > 0f && Time.unscaledTime >= sDumpAt) { sDumpAt = 0f; DumpLook("seated"); }
+            WheelCopy.Mirror();
         }
 
         // ---- the middle circle -------------------------------------------------------------------------------------
@@ -243,9 +245,15 @@ namespace TheExpanse
                 else Hide(h.DurabilityMirrorText);
                 if (i < 4) SwapLabels(h, i);
             }
-            // seen through the faded suit HUD
-            SeeThrough(wheel.gameObject);
-            if (fOverlay?.GetValue(wheel) is GameObject overlay && overlay != null && !overlay.transform.IsChildOf(wheel.transform)) SeeThrough(overlay);
+            // drawn on the flight HUD's canvas as a copy of itself (WheelCopy); the suit's own, still working underneath,
+            // not drawn. Without the flight HUD: seen through the faded suit HUD as before.
+            var overlayGo = fOverlay?.GetValue(wheel) as GameObject;
+            if (overlayGo != null && overlayGo.transform.IsChildOf(wheel.transform)) overlayGo = null;
+            if (!WheelCopy.Show(wheel.gameObject, overlayGo))
+            {
+                SeeThrough(wheel.gameObject);
+                if (overlayGo != null) SeeThrough(overlayGo);
+            }
 
             SetNav(true);
             Open = true;
@@ -286,6 +294,7 @@ namespace TheExpanse
                 else group.ignoreParentGroups = ignored;
             }
             sGroups.Clear();
+            WheelCopy.Hide();
             if (sHighlights != null)
                 for (int i = 0; i < sHighlights.Count && i < sWasDisabled.Length; i++) sHighlights[i].Disabled = sWasDisabled[i];
             Weapons.StickLatched = true;

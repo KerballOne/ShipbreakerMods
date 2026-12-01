@@ -343,7 +343,19 @@ namespace TheExpanse
         static class ClonesDriven { static bool Prefix(CuttingUIController __instance) => sDriving || !sCopies.Contains(__instance); }
 
         [HarmonyPatch(typeof(CuttingUIController), "Start")]
-        static class CloneStarted { static void Postfix(CuttingUIController __instance) { if (sCopies.Contains(__instance)) sStarted.Add(__instance); } }
+        static class CloneStarted
+        {
+            // Start makes a fresh cut line, drawn. Stock turns its cut lines off only when the center icon goes from on to
+            // off (ToggleAllCutLines returns early otherwise); the clone's icon was copied already off, so the scalpel's
+            // clone never turned that line off: the saw's guide bars were drawn beside the scalpel's crosshair. With the
+            // icon marked on, stock's own first update turns them off in the scalpel's clone (and leaves them on in the saw's).
+            static void Postfix(CuttingUIController __instance)
+            {
+                if (!sCopies.Contains(__instance)) return;
+                sStarted.Add(__instance);
+                if (fCenter?.GetValue(__instance) is Image icon) icon.enabled = true;
+            }
+        }
 
         // the crosshair laid out from the screen's middle, as stock, before it is moved to the aim
         // and its snap onto a target projected with the camera you are looking through (stock projects with the suit's
