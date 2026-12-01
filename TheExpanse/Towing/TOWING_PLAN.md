@@ -3,7 +3,7 @@
 Written 2026-11-30. TheExpanse, FreePlay only.
 
 ## Goal
-Break large ships into pieces and tow them back to the bay with the Space Tow Truck (Bealuh).
+Break large ships into pieces and tow them back to the bay with the Space Tow Truck (Beulah).
 
 ## Built so far (rounds 1-6, 2026-11-29)
 | Part | File | State |

@@ -6,7 +6,7 @@ using UnityEngine.ResourceManagement.AsyncOperations;
 
 namespace TheExpanse
 {
-    // Towing, part 2: the Space Tow Truck (Bealuh), parked right behind the Master Jack (on the open end's side), nose toward the
+    // Towing, part 2: the Space Tow Truck (Beulah), parked right behind the Master Jack (on the open end's side), nose toward the
     // ship waiting outside. It is the full model from the Hab's truck restoration screen (addressable
     // MAS_LynxTruck_Base, its SM_LynxTruck_Base mesh), drawn at [Towing] TruckScale (2: the size of the truck docked on
     // the claw outside the bay, about 56 m long), with a mesh collider of the same mesh (walkable) on a body held still
@@ -21,7 +21,7 @@ namespace TheExpanse
     {
         const string TruckGuid = "11b26986c9545a543955bca2ac08e05b";        // MAS_LynxTruck_Base.prefab
         const string MeshObject = "SM_LynxTruck_Base";
-        internal const string Model = "Space Tow Truck";  // its own name: Bealuh
+        internal const string Model = "Space Tow Truck";  // its own name: Beulah
         const float WaitAfterSpawn = 3f;                                     // s: BiggerBays moves the jacks after the spawn
 
         // the model's drive bell (model units): the middle of its mouth and its width

@@ -664,7 +664,7 @@ namespace TheExpanse
 
             Towing = Config.Bind("Towing", "Towing", false,
                 "FreePlay only (also the Towing checkbox on the FreePlay ship selection screen): the ship spawns just outside the " +
-                "bay, and the Space Tow Truck (Bealuh) waits behind the Master Jack for you to fly out to it.");
+                "bay, and the Space Tow Truck (Beulah) waits behind the Master Jack for you to fly out to it.");
             CareerTowing = Config.Bind("Towing", "CareerTowing", false,
                 "Career, in Open Shift only, once Lou's Space Tow Truck is fully repaired (also the Towing checkbox on the job board): " +
                 "a new ship you take from the job board spawns far out, as in FreePlay towing, and the truck waits by the bay. " +

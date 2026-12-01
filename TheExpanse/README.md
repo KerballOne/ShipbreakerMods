@@ -169,7 +169,7 @@ The setup keys work in the bay or with the ship stopped wherever it is (not whil
 
 ## Towing
 
-Fly the Space Tow Truck (its own name: Bealuh) out to a derelict far beyond the village, cut it into pieces you can move, and tow them back into the bay through hostile space. Only the truck can be flown in this mode.
+Fly the Space Tow Truck (its own name: Beulah) out to a derelict far beyond the village, cut it into pieces you can move, and tow them back into the bay through hostile space. Only the truck can be flown in this mode.
 
 - **FreePlay:** tick **Towing** on the ship selection screen (T / D-pad up).
 - **Career:** in **Open Shift**, once Lou's Space Tow Truck is fully repaired, tick **Towing** on the job board (T / X) before taking a new ship. That ship keeps its truck every shift until it is done; with the ship in progress selected, the box shows its own state, locked.

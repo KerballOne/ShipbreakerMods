@@ -3,7 +3,7 @@ enter, the lines under it are the changelog lines.
 
 
 0.9.0
-Towing: fly the Space Tow Truck (Bealuh) out to a derelict 12.5 to 16 km away, at a random point past the village and the enemy turrets' reach, cut it apart and tow the pieces back into the bay through hostile space. Only the truck can be flown.
+Towing: fly the Space Tow Truck (Beulah) out to a derelict 12.5 to 16 km away, at a random point past the village and the enemy turrets' reach, cut it apart and tow the pieces back into the bay through hostile space. Only the truck can be flown.
 Towing in FreePlay: tick Towing on the ship selection screen (T / D-pad up).
 Towing in Career: in Open Shift, once Lou's Space Tow Truck is fully repaired, tick Towing on the job board (T / X) before taking a new ship; that ship keeps its truck every shift, and the box shows it locked while it is selected.
 The truck waits 15 m above the Master Jack; BiggerBays sizes the bay and sets the jacks for the far ship as if it were in it.
