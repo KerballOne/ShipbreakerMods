@@ -130,6 +130,9 @@ namespace TheExpanse
                 rootRect.position = bottomCenter + canvas.transform.rotation * new Vector3(0f, Plugin.TowingUiOffsetY.Value, 0f) * canvas.transform.lossyScale.x;
             }
             bool pressed = pad ? InputManager.ActiveDevice?[Plugin.TowingPadButton.Value].WasPressed ?? false : Plugin.TowingKey.Value.IsDown();
+            // not while FreePlayPlus's save list (or its preparing panel) is open over the screen: that window has the
+            // input then (its objects looked up by name only, on a press; nothing of it changed)
+            if (pressed && (GameObject.Find("FreePlayPlusSaveList") != null || GameObject.Find("FreePlayPlusPreparing") != null)) return;
             if (pressed) Plugin.Towing.Value = !Plugin.Towing.Value;
         }
 
