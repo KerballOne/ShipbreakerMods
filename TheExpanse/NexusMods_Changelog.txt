@@ -2,6 +2,11 @@ Changelog for the TheExpanse page on NexusMods. One block per version: the first
 enter, the lines under it are the changelog lines.
 
 
+0.9.1
+The celestial bodies no longer hide the stations, ring cards and background ships when you fly away from them: they are drawn far behind everything, looking exactly the same.
+TheExpanse now handles the player's work area and the sky itself, also with NewtonianPhysics 1.3.0 or later installed (NewtonianPhysics dropped those parts).
+The tow truck's floodlights sit properly on the hull: tucked under the overhangs, flush at the front, and two under the rear bumper either side of the engine bell.
+
 0.9.0
 Towing: fly the Space Tow Truck (Beulah) out to a derelict 12.5 to 16 km away, at a random point past the village and the enemy turrets' reach, cut it apart and tow the pieces back into the bay through hostile space. Only the truck can be flown.
 Towing in FreePlay: tick Towing on the ship selection screen (T / D-pad up).

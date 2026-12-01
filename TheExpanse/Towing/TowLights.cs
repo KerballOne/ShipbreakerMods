@@ -16,6 +16,20 @@ namespace TheExpanse
         static readonly float[] FloodZ = { -4f, 0f, 4f };
         const float FloodY = -4.6f;
 
+        // Lamps set by hand (laid out offline on the truck rebuilt in Blender, TheExpanse/Towing/Blender/build_truck.py):
+        //   Tucked:  cast onto the side at this one height, whatever the face's slant (under the overhang, as P2 / P3)
+        //   Forward: slid forward until the housing's front side is flush with the hull ahead
+        //   Placed:  exactly here (model units), not cast: P6 / S6 under the rear bumper, either side of the engine bell
+        const float BellZ = -0.547f;        // the engine bell's middle across (model units)
+        static readonly Dictionary<string, float> Tucked = new Dictionary<string, float> { { "P1", -2.6f }, { "S1", -2.6f }, { "P4", -2.6f } };
+        static readonly HashSet<string> Forward = new HashSet<string> { "P5", "S5" };
+        static readonly Dictionary<string, Vector3> Placed = new Dictionary<string, Vector3>
+        {
+            { "P6", new Vector3(11.7335f, -4.174f, BellZ - 0.774f) },
+            { "S6", new Vector3(11.7335f, -4.174f, BellZ + 0.774f) },
+        };
+        static readonly Dictionary<Transform, string> sTag = new Dictionary<Transform, string>();
+
         static readonly List<HDAdditionalLightData> sHead = new List<HDAdditionalLightData>();
         // each light's way onto the hull (model axes): the headlights back onto the nose, the middle row up onto the
         // belly, the outer rows out and up onto the blue sides (the engine's grey sides at the tail)
@@ -33,11 +47,17 @@ namespace TheExpanse
                 var l = Spot("Headlight", p, Vector3.left, 50f, 400f, new Color(1f, 0.96f, 0.88f));
                 sHead.Add(l); sOnto[l.transform] = Vector3.right;
             }
-            foreach (var x in FloodX)
+            for (int i = 0; i < FloodX.Length; i++)
                 foreach (var z in FloodZ)
                 {
-                    var l = Spot("Floodlight", new Vector3(x, FloodY, z), Vector3.down, 130f, 120f, new Color(0.92f, 0.95f, 1f));
+                    // rows 1-6 fore to aft: P port (-Z), S starboard (+Z), C center
+                    string tag = (z < 0f ? "P" : z > 0f ? "S" : "C") + (i + 1);
+                    if (tag == "C6") continue;                      // no lamp there (P6 / S6 sit under the rear bumper)
+                    var at = new Vector3(FloodX[i], FloodY, z);
+                    if (Placed.TryGetValue(tag, out var fixedAt)) at = fixedAt;
+                    var l = Spot("Floodlight " + tag, at, Vector3.down, 130f, 120f, new Color(0.92f, 0.95f, 1f));
                     sFlood.Add(l);
+                    sTag[l.transform] = tag;
                     sOnto[l.transform] = z == 0f ? Vector3.up : new Vector3(0f, 1f, Mathf.Sign(z)).normalized;
                 }
             Apply();
@@ -51,6 +71,7 @@ namespace TheExpanse
             sHead.Clear();
             sFlood.Clear();
             sOnto.Clear();
+            sTag.Clear();
         }
 
         // After the settings change (every frame is cheap enough: a few lights).
@@ -117,6 +138,9 @@ namespace TheExpanse
         {
             var mesh = TowTruck.HullCollider != null ? TowTruck.HullCollider.sharedMesh : null;
             if (mesh == null || sRoot == null || !sOnto.TryGetValue(light, out var onto)) return false;
+            sTag.TryGetValue(light, out var tag);
+            if (tag != null && Placed.ContainsKey(tag)) return true;        // set by hand: exactly where it is
+            bool tucked = tag != null && Tucked.TryGetValue(tag, out _);
             // from just outside (a floodlight's own place under the belly), or well out in front (a headlight, set in the nose)
             bool head = sHead.Exists(h => h != null && h.transform == light);
             var was = light.localPosition;
@@ -130,12 +154,12 @@ namespace TheExpanse
                 float side = Mathf.Sign(onto.z), outside = mesh.bounds.max.z + 3f;
                 bool any = false;
                 Vector3 firstPoint = default, firstNormal = default;
-                foreach (var y in SideHeights)
+                foreach (var y in tucked ? new[] { Tucked[tag!] } : SideHeights)
                 {
                     var start = new Vector3(was.x, y, side * Mathf.Max(outside, -mesh.bounds.min.z + 3f));
                     if (!HitHull(mesh, start, new Vector3(0f, 0f, -side), out var p, out var n)) continue;
                     if (!any) { any = true; firstPoint = p; firstNormal = n; }
-                    if (Mathf.Abs(n.z) < UprightSide) continue;
+                    if (Mathf.Abs(n.z) < UprightSide && !tucked) continue;
                     point = p; normal = n; hit = true; break;
                 }
                 if (!hit && any) { point = firstPoint; normal = firstNormal; hit = true; }
@@ -153,6 +177,12 @@ namespace TheExpanse
             float extent = Mathf.Abs(Vector3.Dot(r * Vector3.right, normal)) * half.x + Mathf.Abs(Vector3.Dot(r * Vector3.up, normal)) * half.y
                          + Mathf.Abs(Vector3.Dot(r * Vector3.forward, normal)) * half.z;
             var center = point + normal * extent;
+            // slid forward until its front side meets the hull ahead (by its box's reach along the truck)
+            if (tag != null && Forward.Contains(tag))
+            {
+                float reachX = Mathf.Abs((r * Vector3.right).x) * half.x + Mathf.Abs((r * Vector3.up).x) * half.y + Mathf.Abs((r * Vector3.forward).x) * half.z;
+                if (HitHull(mesh, center, Vector3.left, out var ahead, out _)) center.x = ahead.x + reachX;
+            }
             light.localPosition = center - r * new Vector3(0f, 0f, -depth * 0.5f);
             if (Plugin.TowingLog.Value)
                 Plugin.Log.LogInfo($"[Towing] lamp from {was} to {light.localPosition} (model units), on the hull at {point}, its normal {normal}.");

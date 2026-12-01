@@ -288,10 +288,10 @@ Saving the file while the game is running applies the change within a second.
 - **TorpedoQuiet** (true), **TorpedoQuietSeconds** (4), **TorpedoQuietRadius** (150), **TorpedoQuietEvents**: after a torpedo's blast, drop the game's sounds from around it for this long, the named game sound events wherever they play, and Control's announcement.
 
 **[Space]**
-- **ExtendedLimits** (true): room to fly: nothing is destroyed for straying from the work area while the ship is under way, the pilot has no speed cap, and (without the NewtonianPhysics mod) the player's work-area warning is lifted and the background is kept right far from the bay.
+- **ExtendedLimits** (true): room to fly: nothing is destroyed for straying from the work area while the ship is under way, the pilot has no speed cap, and the player's work-area warning is lifted and the background is kept right far from the bay.
 - **WorkAreaRadiusMultiplier** (0): how far from the work areas things may go before the game warns, hurts or destroys; 1 = stock, 0 = no limit.
 - **FixedPlanets** (true): far from the bay the planet, Moon and Sun keep their distance whichever way you fly.
-- **FlatEarthMode** (false), **AnglePinning** (false), **TriggerDistance** (250): how the background cards are kept far from the bay (without NewtonianPhysics).
+- **FlatEarthMode** (false), **AnglePinning** (false), **TriggerDistance** (250): how the background cards are kept far from the bay.
 - **SpaceDust** (false): the game's drifting specks and speed streaks.
 - **DebugPrint** (false): extra lines in the log.
 

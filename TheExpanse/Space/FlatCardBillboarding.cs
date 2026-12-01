@@ -1,5 +1,5 @@
 // Copied from the NewtonianPhysics mod (mods share no code), so TheExpanse's flights look right without it. It runs
-// only when NewtonianPhysics is not installed; with it installed, NewtonianPhysics does this itself. See SpaceLimits.
+// only when NewtonianPhysics older than 1.3.0 (which still did this itself) is not installed. See SpaceLimits.
 using System.Linq;
 using BBI.Unity.Game;
 using UnityEngine;

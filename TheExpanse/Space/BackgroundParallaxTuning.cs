@@ -1,5 +1,5 @@
 // Copied from the NewtonianPhysics mod (mods share no code), so TheExpanse's flights look right without it. It runs
-// only when NewtonianPhysics is not installed; with it installed, NewtonianPhysics does this itself. See SpaceLimits.
+// only when NewtonianPhysics older than 1.3.0 (which still did this itself) is not installed. See SpaceLimits.
 using System.Linq;
 using BBI.Unity.Game;
 using UnityEngine;
@@ -140,7 +140,12 @@ namespace TheExpanse
         public static void Tick()
         {
             if (!SpaceLimits.PinningOn || Plugin.SpaceFlatEarthMode.Value)
+            {
+                OctanePin.Restore();
+                MoonPin.Restore();
+                SunPin.Restore();
                 return;
+            }
 
             if (_planetsRoot == null || _bayRoot == null)
             {
@@ -207,6 +212,41 @@ namespace TheExpanse
             private float _previousPlayerDepth;
             private bool _isPinned;
 
+            // Pinned, the card is drawn far behind everything else in the sky: its pinned place (where the math above puts
+            // it, a km or so off) is pushed out along the line from the view by FarMeters and the card scaled up by the
+            // same factor, so it looks exactly the same (same direction, same size on screen) but no longer sits in front
+            // of the station and ring cards and the background ships 2-10 km out. Without this, pinned while flying away
+            // from it (FixedPlanets) the planet stayed a km or two off and hid them all. Shifted, not scaled, so the
+            // planet, Moon and Sun keep their order front to back; never past MaxShownMeters (the far clip is 99999 m).
+            private const float FarMeters = 40000f;
+            private const float MaxShownMeters = 90000f;
+            private Vector3 _pinnedPos;           // where the card is in the pinning math (before being pushed out)
+            private Vector3? _originalScale;      // the card's own scale, while it is pushed out
+
+            private void Show(Transform player, Vector3 pinnedPos)
+            {
+                _pinnedPos = pinnedPos;
+                if (_card == null) return;
+                _originalScale ??= _card.localScale;
+                Vector3 offset = pinnedPos - player.position;
+                float dist = offset.magnitude;
+                float k = dist > 1f ? Mathf.Max(1f, Mathf.Min(dist + FarMeters, MaxShownMeters) / dist) : 1f;
+                _card.position = player.position + offset * k;
+                _card.localScale = _originalScale.Value * k;
+            }
+
+            // Back to the card's own scale, at its place in the pinning math.
+            public void Restore()
+            {
+                if (_originalScale == null) return;
+                if (_card != null)
+                {
+                    _card.localScale = _originalScale.Value;
+                    _card.position = _pinnedPos;
+                }
+                _originalScale = null;
+            }
+
             public void Teleported(Vector3 delta)
             {
                 if (!_isPinned) return;
@@ -230,6 +270,7 @@ namespace TheExpanse
             // previous shift's scene.
             public void ClearCache()
             {
+                Restore();
                 _planetsRoot = null;
                 _bayRoot = null;
                 _card = null;
@@ -261,6 +302,7 @@ namespace TheExpanse
             // scene lookups are comparatively expensive and the card's mesh/orientation is static.
             public void Reset(Transform planetsRoot, Transform bayRoot)
             {
+                Restore();
                 _planetsRoot = planetsRoot;
                 _bayRoot = bayRoot;
                 _isPinned = false;
@@ -429,6 +471,7 @@ namespace TheExpanse
                     if (Plugin.SpaceDebugPrint.Value)
                         Plugin.Log.LogInfo($"BackgroundParallaxTuning[{_cardObjectName}]: DEACTIVATED pinning. distFromBay={distFromBay}");
                     _isPinned = false;
+                    Restore();
                 }
 
                 if (!_isPinned)
@@ -495,12 +538,14 @@ namespace TheExpanse
                     // the card keeps changing, which is exactly what "gap math says constant but it
                     // visibly gets closer/farther" would look like. realWorldDistance is logged
                     // separately so the two can be directly compared frame to frame.
-                    float realWorldDistanceOld = Vector3.Distance(player.position, _card.position);
+                    float realWorldDistanceOld = Vector3.Distance(player.position, _pinnedPos);
                     float realWorldDistanceNew = Vector3.Distance(player.position, newCardPos);
-                    Plugin.Log.LogInfo($"BackgroundParallaxTuning[{_cardObjectName}]: frame={Time.frameCount} depthAxis={_depthAxis} lateralOffset={_lateralOffset} lateralOffsetMagnitude={_lateralOffset.magnitude} distFromBay={distFromBay} playerWorldPos={player.position} playerDepth={playerDepth} playerDepthDelta={playerDepthDelta} previousGap={previousGap} candidateGap={candidateGap} isReceding={isReceding} planetDepth={_planetDepth} gap={_planetDepth - playerDepth} realWorldDistanceOld={realWorldDistanceOld} realWorldDistanceNew={realWorldDistanceNew} oldCardPos={_card.position} newCardPos={newCardPos} actualMovement={newCardPos - _card.position}");
+                    Plugin.Log.LogInfo($"BackgroundParallaxTuning[{_cardObjectName}]: frame={Time.frameCount} depthAxis={_depthAxis} lateralOffset={_lateralOffset} lateralOffsetMagnitude={_lateralOffset.magnitude} distFromBay={distFromBay} playerWorldPos={player.position} playerDepth={playerDepth} playerDepthDelta={playerDepthDelta} previousGap={previousGap} candidateGap={candidateGap} isReceding={isReceding} planetDepth={_planetDepth} gap={_planetDepth - playerDepth} realWorldDistanceOld={realWorldDistanceOld} realWorldDistanceNew={realWorldDistanceNew} oldCardPos={_pinnedPos} newCardPos={newCardPos} actualMovement={newCardPos - _pinnedPos}");
                 }
 
-                _card.position = newCardPos;
+                Show(player, newCardPos);
+                if (Plugin.SpaceDebugPrint.Value)
+                    Plugin.Log.LogInfo($"BackgroundParallaxTuning[{_cardObjectName}]: shown at {Vector3.Distance(player.position, _card.position):F0} m (pinned place {Vector3.Distance(player.position, newCardPos):F0} m), scale x{_card.localScale.x / Mathf.Max(1e-6f, _originalScale!.Value.x):F1}");
                 _previousPlayerDepth = playerDepth;
             }
         }

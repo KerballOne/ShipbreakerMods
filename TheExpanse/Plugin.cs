@@ -639,9 +639,8 @@ namespace TheExpanse
 
             SpaceLimits = Config.Bind("Space", "ExtendedLimits", true,
                 "Room to fly. The ship and loose pieces are not destroyed for straying from the work area (see WorkAreaRadiusMultiplier; " +
-                "never while the ship is under way), the seated pilot has no speed cap, and, without the NewtonianPhysics mod, the " +
-                "player's work-area warning is lifted the same way and the planets and background are kept right far from the bay. " +
-                "With NewtonianPhysics installed, its own settings handle the player's work area and the background.");
+                "never while the ship is under way), the seated pilot has no speed cap, the player's work-area warning is lifted the " +
+                "same way, and the planets and background are kept right far from the bay.");
             SpaceWorkAreaMultiplier = Config.Bind("Space", "WorkAreaRadiusMultiplier", 0f,
                 "How far from the game's work areas things may go before the game warns, hurts or destroys: 1 is stock, 2 twice " +
                 "as far, 0 no limit at all.");
@@ -650,13 +649,13 @@ namespace TheExpanse
                 "way you go, like bodies far away (they are cards a km or so off: flying away from them they shrank fast). Off: " +
                 "they keep their distance only while you head toward them and fall behind as you go away.");
             SpaceFlatEarthMode = Config.Bind("Space", "FlatEarthMode", false,
-                "Without NewtonianPhysics: the celestial bodies stay at a fixed offset from you once you are TriggerDistance from " +
+                "The celestial bodies stay at a fixed offset from you once you are TriggerDistance from " +
                 "the bay, instead of drifting past as stock. On restores the stock behavior.");
             SpaceAnglePinning = Config.Bind("Space", "AnglePinning", false,
-                "Without NewtonianPhysics: off keeps the flat background cards at a constant distance from you; on locks each " +
+                "Off keeps the flat background cards at a constant distance from you; on locks each " +
                 "card's angle where it was when pinning started. Takes effect on the next shift.");
             SpaceTriggerDistance = Config.Bind("Space", "TriggerDistance", 250f,
-                "Without NewtonianPhysics: how far from the work bay, in meters, the background pinning starts.");
+                "How far from the work bay, in meters, the background pinning starts.");
             SpaceDebugPrint = Config.Bind("Space", "DebugPrint", false,
                 "Extra lines in the log: the background pinning, and while flying the frame rate every few seconds and the suit's speed aboard twice a second.");
             SpaceDust = Config.Bind("Space", "SpaceDust", false,
@@ -787,7 +786,7 @@ namespace TheExpanse
             foreach (var type in AccessTools.GetTypesFromAssembly(typeof(Plugin).Assembly))
             {
                 if (!type.IsDefined(typeof(HarmonyPatch), inherit: false)) continue;
-                // SpaceLimits patches its own classes in Start, some only when NewtonianPhysics is absent; patched twice,
+                // SpaceLimits patches its own classes in Start, some only without an old NewtonianPhysics; patched twice,
                 // each took the ship's speed off the suit twice and put it back twice (the doubled speed aboard)
                 if (type.DeclaringType == typeof(TheExpanse.SpaceLimits)) continue;
                 try { harmony.CreateClassProcessor(type).Patch(); }

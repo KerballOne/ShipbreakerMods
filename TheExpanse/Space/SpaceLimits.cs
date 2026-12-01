@@ -18,22 +18,25 @@ namespace TheExpanse
     //   The sky:  the celestial bodies and the flat background cards pinned as the player leaves the bay, and the far
     //             clip plane pushed out (BackgroundParallaxTuning, PlanetGlowFadeTuning, FlatCardBillboarding).
     //
-    // The pilot's zone and the sky are what the NewtonianPhysics mod already does; copies of its code are here so the
-    // flight controls work without it, and they stand down when it is installed (its own settings then apply). The
-    // ship's limit and the seated speed cap are TheExpanse's own and always apply.
+    // The pilot's zone and the sky came from the NewtonianPhysics mod, which dropped them in 1.3.0: TheExpanse does them
+    // itself. Only an older NewtonianPhysics (before 1.3.0, still doing them) makes these copies stand down, so the two
+    // do not both move the sky. The ship's limit and the seated speed cap always apply.
     internal static class SpaceLimits
     {
         const string NewtonianGuid = "me.kerballone.NewtonianPhysics";
+        static readonly System.Version NewtonianWithoutSky = new System.Version(1, 3, 0);
         const float NoLimit = 1e9f;
         const float FarClipPlaneMeters = 99999f;
 
-        static bool? sNewtonian;
+        static bool? sOldNewtonian;
 
-        // Asked only after every plugin has loaded (from Start or later).
-        internal static bool NewtonianInstalled => sNewtonian ??= Chainloader.PluginInfos.ContainsKey(NewtonianGuid);
+        // An old NewtonianPhysics that still pins the sky and lifts the player's work area. Asked only after every
+        // plugin has loaded (from Start or later).
+        internal static bool OldNewtonianInstalled => sOldNewtonian ??=
+            Chainloader.PluginInfos.TryGetValue(NewtonianGuid, out var info) && info.Metadata.Version < NewtonianWithoutSky;
 
         static bool On => Plugin.Enabled.Value && Plugin.SpaceLimits.Value;
-        internal static bool PinningOn => On && !NewtonianInstalled;
+        internal static bool PinningOn => On && !OldNewtonianInstalled;
 
         // Where the background (planets, Sun, sky cards) is placed from. In the pilot's seat of a ship under way: the seat,
         // on the ship's own smoothed frame. The game's camera there lags the ship by up to a frame, and at 250 m/s and
@@ -62,9 +65,10 @@ namespace TheExpanse
             Patch(harmony, typeof(ShipFrame));
             Patch(harmony, typeof(ShipFrameThrustUpdate));
             Patch(harmony, typeof(ShipFrameThrustStep));
-            if (NewtonianInstalled)
-                Plugin.Log.LogInfo("[Space] NewtonianPhysics is installed: it handles the player's work area and the sky; TheExpanse " +
-                                   "handles the ship's limit and the pilot's speed.");
+            if (OldNewtonianInstalled)
+                Plugin.Log.LogWarning("[Space] NewtonianPhysics older than 1.3.0 is installed: it handles the player's work area and " +
+                                      "the sky; TheExpanse handles the ship's limit and the pilot's speed. Update NewtonianPhysics " +
+                                      "to let TheExpanse do it all.");
             else Patch(harmony, typeof(PlayerArea));
         }
 
@@ -283,7 +287,7 @@ namespace TheExpanse
             static void Postfix(PlayerMotion __instance, Taken __state) => Give(sBodyField?.GetValue(__instance) as Rigidbody, __state, "the suit's motion step");
         }
 
-        // The player's own warning and danger zone (copied from NewtonianPhysics; only patched without it).
+        // The player's own warning and danger zone (copied from NewtonianPhysics; only patched without an old NewtonianPhysics).
         [HarmonyPatch(typeof(PlayableArea), "GetPlayableAreaState")]
         static class PlayerArea
         {
