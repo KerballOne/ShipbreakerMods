@@ -13,32 +13,44 @@ using Object = UnityEngine.Object;
 
 namespace TheExpanse
 {
-    // Two rows in the game's own Options > Controls page, right under its Invert Y: INVERT FLIGHT (pitching the ship from
-    // the seat) and INVERT AIM (the PDC reticle). Clones of the stock Invert Y row. Each setting is On, Off or Game (as
-    // the game's Invert Y, the default): the row shows what applies now, and a click sets it On or Off. Changes wait for
-    // the page's own Save, Discard and Reset to Defaults, as the stock rows do.
+    // Three rows in the game's own Options > Controls page, right under its Invert Y: INVERT FLIGHT (pitching the ship from
+    // the seat), INVERT AIM (the PDC reticle) and CONTROL HINTS (the flight HUD's key hints, [Flight] KeyHints). Clones of
+    // the stock Invert Y row. The invert settings are On, Off or Game (as the game's Invert Y, the default): the row shows
+    // what applies now, and a click sets it On or Off. Changes wait for the page's own Save, Discard and Reset to Defaults,
+    // as the stock rows do.
     internal static class InvertOptions
     {
+        internal const int Flight = 0, Aim = 1, Hints = 2;
+        static readonly int[] Kinds = { Flight, Aim, Hints };
+
         internal sealed class Row : MonoBehaviour
         {
-            internal bool Aim;
+            internal int Kind;
         }
 
-        static readonly Dictionary<bool, string> sPending = new Dictionary<bool, string>();
+        static readonly Dictionary<int, string> sPending = new Dictionary<int, string>();
         static readonly List<OptionEntryBool> sRows = new List<OptionEntryBool>();
 
         internal static bool Dirty => sPending.Count > 0;
 
-        static ConfigEntry<string>? Entry(bool aim) => aim ? FlightControls.InvertAimEntry : FlightControls.InvertFlightEntry;
-        static string Name(bool aim) => aim ? "Invert Aim" : "Invert Flight";
+        static ConfigEntry<string>? Entry(int kind) => kind == Aim ? FlightControls.InvertAimEntry : kind == Flight ? FlightControls.InvertFlightEntry : null;
+        static string Name(int kind) => kind == Aim ? "Invert Aim" : kind == Flight ? "Invert Flight" : "Control Hints";
 
-        internal static bool Current(bool aim) =>
-            FlightControls.ResolveInvert(sPending.TryGetValue(aim, out var p) ? p : Entry(aim)?.Value);
+        // the saved value as text (On / Off / Game), the hints' as On / Off
+        static string? Saved(int kind) => kind == Hints ? (Plugin.FlightHints.Value ? "On" : "Off") : Entry(kind)?.Value;
+        static string Default(int kind) => kind == Hints ? ((bool)Plugin.FlightHints.DefaultValue ? "On" : "Off") : FlightControls.InvertDefault;
 
-        internal static void Flip(bool aim)
+        internal static bool Current(int kind)
         {
-            sPending[aim] = Current(aim) ? "Off" : "On";
-            Plugin.Log.LogInfo($"[Controls] {Name(aim)}: {sPending[aim]} (not saved yet).");
+            var value = sPending.TryGetValue(kind, out var p) ? p : Saved(kind);
+            if (kind == Hints) return string.Equals(value, "On", StringComparison.OrdinalIgnoreCase);
+            return FlightControls.ResolveInvert(value);
+        }
+
+        internal static void Flip(int kind)
+        {
+            sPending[kind] = Current(kind) ? "Off" : "On";
+            Plugin.Log.LogInfo($"[Controls] {Name(kind)}: {sPending[kind]} (not saved yet).");
         }
 
         internal static void Save()
@@ -51,6 +63,7 @@ namespace TheExpanse
             {
                 foreach (var pair in sPending)
                 {
+                    if (pair.Key == Hints) { Plugin.FlightHints.Value = string.Equals(pair.Value, "On", StringComparison.OrdinalIgnoreCase); continue; }
                     var entry = Entry(pair.Key);
                     if (entry != null) entry.Value = pair.Value;
                 }
@@ -58,7 +71,7 @@ namespace TheExpanse
                 Plugin.OwnWriteTimeUtc = System.IO.File.GetLastWriteTimeUtc(config.ConfigFilePath);
                 Plugin.Log.LogInfo($"[Controls] saved {string.Join(", ", sPending.Select(p => $"{Name(p.Key)} {p.Value}"))}.");
             }
-            catch (Exception ex) { Plugin.Log.LogError($"[Controls] could not save the invert settings: {ex}"); }
+            catch (Exception ex) { Plugin.Log.LogError($"[Controls] could not save the invert / hints settings: {ex}"); }
             finally { config.SaveOnConfigSet = before; sPending.Clear(); }
             RefreshRows();
         }
@@ -72,10 +85,10 @@ namespace TheExpanse
 
         internal static void Defaults()
         {
-            foreach (var aim in new[] { false, true })
+            foreach (var kind in Kinds)
             {
-                var now = sPending.TryGetValue(aim, out var p) ? p : Entry(aim)?.Value;
-                if (!string.Equals(now, FlightControls.InvertDefault, StringComparison.OrdinalIgnoreCase)) sPending[aim] = FlightControls.InvertDefault;
+                var now = sPending.TryGetValue(kind, out var p) ? p : Saved(kind);
+                if (!string.Equals(now, Default(kind), StringComparison.OrdinalIgnoreCase)) sPending[kind] = Default(kind);
             }
         }
 
@@ -124,18 +137,18 @@ namespace TheExpanse
             {
                 var parent = invertY.transform.parent;
                 int index = invertY.transform.GetSiblingIndex();
-                foreach (var aim in new[] { false, true })
+                foreach (var kind in Kinds)
                 {
                     var go = Object.Instantiate(invertY.gameObject, staging.transform, false);
-                    go.name = "TheExpanse " + Name(aim).Replace(" ", "");
-                    go.AddComponent<Row>().Aim = aim;
+                    go.name = "TheExpanse " + Name(kind).Replace(" ", "");
+                    go.AddComponent<Row>().Kind = kind;
                     var entry = go.GetComponent<OptionEntryBool>();
                     var name = sOptionName(entry);
                     if (name != null)
                     {
                         var loc = name.GetComponent<LocalizedTextMeshProUGUI>();
                         if (loc != null) loc.enabled = false;
-                        name.text = Name(aim).ToUpperInvariant();
+                        name.text = Name(kind).ToUpperInvariant();
                     }
                     sIsTopItem(entry) = false;
                     go.transform.SetParent(parent, false);
@@ -152,7 +165,7 @@ namespace TheExpanse
             Relink(invertY, made);
             sRows.AddRange(made);
             RefreshRows();
-            Plugin.Log.LogInfo("[Controls] Invert Flight and Invert Aim rows added under Invert Y.");
+            Plugin.Log.LogInfo("[Controls] Invert Flight, Invert Aim and Control Hints rows added under Invert Y.");
         }
 
         // Stock rows with explicit up / down: ours go in between Invert Y and the row below it.
@@ -226,7 +239,7 @@ namespace TheExpanse
         {
             var row = __instance.GetComponent<InvertOptions.Row>();
             if (row == null) return true;
-            bool on = InvertOptions.Current(row.Aim);
+            bool on = InvertOptions.Current(row.Kind);
             var loc = InvertOptions.LocValueText(__instance);
             if (loc != null) loc.ChangeFieldByIntID(on ? kLocEnabled : kLocDisabled);
             else if (InvertOptions.ValueText(__instance) != null) InvertOptions.ValueText(__instance).text = on ? "ENABLED" : "DISABLED";
@@ -243,7 +256,7 @@ namespace TheExpanse
         {
             var row = __instance.GetComponent<InvertOptions.Row>();
             if (row == null) return true;
-            InvertOptions.Flip(row.Aim);
+            InvertOptions.Flip(row.Kind);
             __instance.RefreshOptionData();
             __instance.OnDataChanged?.Invoke(__instance);
             return false;

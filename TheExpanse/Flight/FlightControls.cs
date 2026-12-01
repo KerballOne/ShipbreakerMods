@@ -66,7 +66,7 @@ namespace TheExpanse
             Def(FlightAction.CutThrottle, "Cut Throttle", "X", "None", "DPadDown"),
             Def(FlightAction.HoldAttitude, "Hold Attitude", "T", "None", "DPadUp"),
             Def(FlightAction.FlipAndBurn, "Flip and Burn", "G", "None", "DPadLeft"),
-            Def(FlightAction.Look, "Look Around (Hold)", "RightButton", "None", "CommandGamepad"),
+            Def(FlightAction.Look, "Look Around (Hold)", "RightButton", "None", "GenericBack"),
             // the right bumper (the D-pad's right is the tow truck saw's turn, as the suit cutter's mode button is there)
             Def(FlightAction.ChangeView, "Change View", "V", "None", "RightBumper"),
             Def(FlightAction.StandUp, "Stand Up", "F", "None", "Action3"),
@@ -129,6 +129,8 @@ namespace TheExpanse
 
         static readonly (FlightAction, string)[] sOldDefaults =
         {
+            // the pad's look was InControl's "Command" (any small menu button, Start too); now the Back button alone
+            (FlightAction.Look, "RightButton,None,CommandGamepad"),
             (FlightAction.RollLeft, "Q,None,LeftBumper|LeftStickButton"),
             (FlightAction.RollRight, "E,None,RightBumper|RightStickButton"),
             (FlightAction.Brake, "LeftControl,None,NoneGamepad"),
@@ -226,6 +228,10 @@ namespace TheExpanse
                         case ConfigKey.RightStickRight: return Mathf.Max(0f, pad.RightStickX.Value);
                         case ConfigKey.RightStickLeft: return Mathf.Max(0f, -pad.RightStickX.Value);
                         case ConfigKey.CommandGamepad: return pad.CommandIsPressed ? 1f : 0f;
+                        // the game's own "back" (its name for the small left menu button): Back, View, Select or Share on this pad
+                        case ConfigKey.GenericBack:
+                            return Mathf.Max(Mathf.Max(Mathf.Abs(pad.GetControl(InputControlType.Back).Value), Mathf.Abs(pad.GetControl(InputControlType.View).Value)),
+                                             Mathf.Max(Mathf.Abs(pad.GetControl(InputControlType.Select).Value), Mathf.Abs(pad.GetControl(InputControlType.Share).Value)));
                     }
                     return Mathf.Abs(pad.GetControl((InputControlType)((int)key - (int)ConfigKey.NoneGamepad)).Value);
                 }
@@ -353,7 +359,8 @@ namespace TheExpanse
                 case ConfigKey.RightTrigger: return "RT";
                 case ConfigKey.LeftStickButton: return "L3";
                 case ConfigKey.RightStickButton: return "R3";
-                case ConfigKey.CommandGamepad: return "View";
+                case ConfigKey.CommandGamepad: return "Back / Start";
+                case ConfigKey.GenericBack: return "Back";
                 case ConfigKey.DPadUp: return "D-pad Up";
                 case ConfigKey.DPadDown: return "D-pad Down";
                 case ConfigKey.DPadLeft: return "D-pad Left";

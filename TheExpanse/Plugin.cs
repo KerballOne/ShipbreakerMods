@@ -439,7 +439,7 @@ namespace TheExpanse
 
             FlightControl = Config.Bind("Flight", "FlightControl", true,
                 "Fly the ship: near any command chair, press Interact to sit at the controls, and Interact again to get up. " +
-                "V (D-pad right) switches between the outside, nose and seat views; hold the right mouse button or the View button " +
+                "V (D-pad right) switches between the outside, nose and seat views; hold the right mouse button or the Back button " +
                 "to look around and zoom. The controls are in the README.");
             FlightHints = Config.Bind("Flight", "KeyHints", true,
                 "While flying, show which key or button does what for the current mode, in the suit HUD's own prompt style, bottom left.");

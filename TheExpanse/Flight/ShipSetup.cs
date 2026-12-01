@@ -338,6 +338,7 @@ namespace TheExpanse
             if (sMarkers != null) UnityEngine.Object.Destroy(sMarkers.gameObject);
             sMarkers = null;
             sSeats.Clear();
+            sSeatMarks.Clear();
             sDrives.Clear();
             RcsBlocks.Clear();
             PdcTurrets.Clear();
@@ -385,6 +386,7 @@ namespace TheExpanse
                 t.SetParent(sMarkers, false);
                 t.SetPositionAndRotation(ToWorld(seat.position), Quaternion.LookRotation(ToWorldDir(seat.forward), ToWorldDir(seat.up)));
                 sSeats.Add(t);
+                sSeatMarks.Add(SeatMark(t));
             }
             foreach (var drive in entry.drives)
             {
@@ -490,6 +492,8 @@ namespace TheExpanse
         {
             if (!sInSetup) return;
             sInSetup = false;
+            ShowSeatMarks(false);
+            HoldSuitKeys(false);
             if (sUnlimitedSet && !IsFreePlay()) Main.EventSystem.Post(EnableUnlimitedDemoChargesEvent.GetEvent(false));
             sUnlimitedSet = false;
             Plugin.Log.LogInfo("[Setup] setup mode off.");
@@ -510,8 +514,18 @@ namespace TheExpanse
             if (want && !sInSetup) EnterSetup();
             else if (!want && sInSetup) LeaveSetup();
             if (!sInSetup) return;
+            ShowSeatMarks(true);
+            HoldSuitKeys(Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt));
             sCharges.RemoveAll(c => c.Go == null);
-            if (FlightModel.UnderWay && !(sTruck != null && FlightModel.Parked)) return;   // fitting in the bay (or with the ship at rest; the truck parked anywhere)
+            // fitting with the ship at rest: in the bay, or flown and parked at a stop (positions are in the reference
+            // part's frame, so anywhere); not while it still drifts
+            bool anyKey = Plugin.SetupRcsKey.Value.IsDown() || Plugin.SetupDriveKey.Value.IsDown() || Plugin.SetupSeatKey.Value.IsDown() ||
+                          Plugin.SetupPdcKey.Value.IsDown() || Plugin.SetupRemoveKey.Value.IsDown();
+            if (FlightModel.UnderWay && !(FlightModel.Parked && FlightModel.Speed < 0.1f))
+            {
+                if (anyKey) Plugin.Log.LogInfo($"[Setup] the ship is still moving ({FlightModel.Speed:0.0} m/s): bring it to a stop first.");
+                return;
+            }
             if (Plugin.SetupRcsKey.Value.IsDown()) MakeRcs();
             if (Plugin.SetupDriveKey.Value.IsDown()) MakeDrive();
             if (Plugin.SetupSeatKey.Value.IsDown()) MakeSeat();
@@ -729,6 +743,128 @@ namespace TheExpanse
             Plugin.Log.LogInfo($"[Setup] seat added where you are ({entry.seats.Count} in all).");
         }
 
+        // ---- setup keys: the suit's tool keys off while Alt is held --------------------------------------------------------
+        // Alt+1..4 are setup's keys; the suit's own 1-4 (cutter, grapple, demo charges, scanner) would also take them and
+        // switch tools. While Alt is held in setup mode those actions are off; let go, they are as they were.
+        static readonly string[] SuitToolActions =
+        {
+            GameplayActions.GameplayActionSet.SelectCutter.ToString(), GameplayActions.GameplayActionSet.SelectGrapple.ToString(),
+            GameplayActions.GameplayActionSet.SelectDemoCharge.ToString(), GameplayActions.GameplayActionSet.ActivateScanner.ToString(),
+            GameplayActions.GameplayActionSet.EquipmentSelectionExtra01.ToString(),
+        };
+        static readonly Dictionary<InControl.PlayerAction, bool> sHeldOff = new Dictionary<InControl.PlayerAction, bool>();
+
+        static void HoldSuitKeys(bool off)
+        {
+            if (!off)
+            {
+                foreach (var pair in sHeldOff) if (pair.Key != null) { pair.Key.ClearInputState(); pair.Key.Enabled = pair.Value; }
+                sHeldOff.Clear();
+                return;
+            }
+            var set = LynxControls.Instance?.TryGetLoadedActionSet(LynxControls.PlayerActionSetTypes.GameplayActions);
+            if (set == null) return;
+            foreach (var action in set.Actions)
+            {
+                if (action == null) continue;
+                // the named tool actions, and any other suit action bound to the 1-4 keys
+                if (Array.IndexOf(SuitToolActions, action.Name) < 0 && DigitBinding(action).Length == 0) continue;
+                if (!sHeldOff.ContainsKey(action)) { sHeldOff[action] = action.Enabled; action.ClearInputState(); }
+                if (action.Enabled) action.Enabled = false;
+            }
+        }
+
+        // the 1-4 keys among an action's bindings ("" when none)
+        static string DigitBinding(InControl.PlayerAction action)
+        {
+            var found = new List<string>();
+            try
+            {
+                foreach (var b in action.Bindings)
+                    if (b is InControl.KeyBindingSource k)
+                        for (int i = 0; i < k.Control.IncludeCount; i++)
+                        {
+                            var key = k.Control.GetInclude(i);
+                            if (key == InControl.Key.Key1 || key == InControl.Key.Key2 || key == InControl.Key.Key3 || key == InControl.Key.Key4)
+                                found.Add(key.ToString());
+                        }
+            }
+            catch { }
+            return string.Join("/", found);
+        }
+
+        // ---- seat markers (setup mode only) ----------------------------------------------------------------------------
+        // Each seat from the file shown in setup mode as a seated body's shape (a capsule, its nose the way the pilot
+        // faces), so it can be aimed at; the one the remove key would take now lit brighter.
+        static readonly List<GameObject> sSeatMarks = new List<GameObject>();
+        static Material? sSeatDim, sSeatLit;
+
+        static GameObject SeatMark(Transform seat)
+        {
+            sSeatDim ??= FxShape.GlowMaterial(new Color(1f, 0.6f, 0.1f, 1f), 1f);
+            sSeatLit ??= FxShape.GlowMaterial(new Color(1f, 0.9f, 0.3f, 1f), 4f);
+            var mark = new GameObject("SetupSeatMark");
+            mark.transform.SetParent(seat, false);
+            foreach (var (type, at, size) in new[]
+            {
+                (PrimitiveType.Capsule, Vector3.zero, new Vector3(0.45f, 0.6f, 0.45f)),            // the body, 1.2 m tall
+                (PrimitiveType.Cube, new Vector3(0f, 0.45f, 0.3f), new Vector3(0.1f, 0.1f, 0.35f)), // its nose: the way it faces
+            })
+            {
+                var piece = GameObject.CreatePrimitive(type);
+                UnityEngine.Object.Destroy(piece.GetComponent<Collider>());
+                piece.transform.SetParent(mark.transform, false);
+                piece.transform.localPosition = at;
+                piece.transform.localScale = size;
+                piece.GetComponent<Renderer>().sharedMaterial = sSeatDim;
+            }
+            mark.SetActive(sInSetup);
+            return mark;
+        }
+
+        // every frame in setup mode: the markers shown, the aimed one lit
+        static void ShowSeatMarks(bool on)
+        {
+            sSeatMarks.RemoveAll(m => m == null);
+            int aimed = on ? AimedSeat() : -1;
+            for (int i = 0; i < sSeatMarks.Count; i++)
+            {
+                var m = sSeatMarks[i];
+                if (m.activeSelf != on) m.SetActive(on);
+                if (!on) continue;
+                var material = i == aimed ? sSeatLit : sSeatDim;
+                foreach (var r in m.GetComponentsInChildren<Renderer>()) if (r.sharedMaterial != material) r.sharedMaterial = material;
+            }
+        }
+
+        // How far a fitting is from the line you aim along (m); only those in front of you count (one behind you, near
+        // the line's backward half, was taken instead of the one aimed at).
+        static float AimOff(Ray ray, Vector3 point)
+        {
+            var to = point - ray.origin;
+            if (Vector3.Dot(to, ray.direction) <= 0f) return float.MaxValue;
+            return Vector3.Cross(ray.direction, to).magnitude;
+        }
+
+        // the seat (index in the file) the remove key would take now, or -1: the same test RemoveAimed makes
+        static int AimedSeat()
+        {
+            var entry = Entry(false);
+            var camera = Camera.main;
+            if (entry == null || camera == null || !Ready) return -1;
+            var ray = new Ray(camera.transform.position, camera.transform.forward);
+            float best = 3f; int seat = -1;
+            foreach (var p in entry.pdcs) best = Mathf.Min(best, AimOff(ray, ToWorld(p.position)));
+            foreach (var r in entry.rcs) best = Mathf.Min(best, AimOff(ray, ToWorld(r.position)));
+            for (int i = 0; i < entry.seats.Count; i++)
+            {
+                float d = AimOff(ray, ToWorld(entry.seats[i].position));
+                if (d < best) { best = d; seat = i; }
+            }
+            foreach (var d in entry.drives) if (AimOff(ray, ToWorld(d.position)) < best) return -1;
+            return seat;
+        }
+
         static void RemoveAimed()
         {
             var entry = Entry(false);
@@ -738,22 +874,22 @@ namespace TheExpanse
             float best = 3f; int bestRcs = -1, bestSeat = -1, bestDrive = -1, bestPdc = -1;
             for (int i = 0; i < entry.pdcs.Count; i++)
             {
-                float d = Vector3.Cross(ray.direction, ToWorld(entry.pdcs[i].position) - ray.origin).magnitude;
+                float d = AimOff(ray, ToWorld(entry.pdcs[i].position));
                 if (d < best) { best = d; bestPdc = i; }
             }
             for (int i = 0; i < entry.rcs.Count; i++)
             {
-                float d = Vector3.Cross(ray.direction, ToWorld(entry.rcs[i].position) - ray.origin).magnitude;
+                float d = AimOff(ray, ToWorld(entry.rcs[i].position));
                 if (d < best) { best = d; bestRcs = i; bestSeat = -1; bestPdc = -1; }
             }
             for (int i = 0; i < entry.seats.Count; i++)
             {
-                float d = Vector3.Cross(ray.direction, ToWorld(entry.seats[i].position) - ray.origin).magnitude;
+                float d = AimOff(ray, ToWorld(entry.seats[i].position));
                 if (d < best) { best = d; bestSeat = i; bestRcs = -1; bestPdc = -1; }
             }
             for (int i = 0; i < entry.drives.Count; i++)
             {
-                float d = Vector3.Cross(ray.direction, ToWorld(entry.drives[i].position) - ray.origin).magnitude;
+                float d = AimOff(ray, ToWorld(entry.drives[i].position));
                 if (d < best) { best = d; bestDrive = i; bestSeat = -1; bestRcs = -1; bestPdc = -1; }
             }
             if (bestPdc >= 0) { entry.pdcs.RemoveAt(bestPdc); Plugin.Log.LogInfo("[Setup] PDC turret removed."); }

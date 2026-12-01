@@ -429,6 +429,7 @@ namespace TheExpanse
         static readonly ConfigKey[] sPadCandidates = Enumerable.Range((int)ConfigKey.LeftStickUp, (int)ConfigKey.Action12 - (int)ConfigKey.LeftStickUp + 1)
             .Concat(Enumerable.Range((int)ConfigKey.Back, (int)ConfigKey.MinusGamepad - (int)ConfigKey.Back + 1))
             .Select(i => (ConfigKey)i)
+            .Prepend(ConfigKey.GenericBack)
             .Append(ConfigKey.CommandGamepad)
             .Where(k => Enum.IsDefined(typeof(ConfigKey), k)).ToArray();
 

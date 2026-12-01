@@ -254,7 +254,10 @@ namespace TheExpanse
             bool toast = Time.unscaledTime < StationLoot.ToastUntil;
             bool markers = StationLoot.Any;
             string setup = ShipSetup.Status;
-            if (!readout && !prompt && setup.Length == 0 && !toast && !markers)
+            // paused (the pause menu) or in a cutscene: nothing of it shown (the reticles and wheel copies are on it too)
+            var state = GameSession.CurrentGameState;
+            bool paused = state == GameSession.GameState.Paused || state == GameSession.GameState.NIS;
+            if (paused || (!readout && !prompt && setup.Length == 0 && !toast && !markers))
             {
                 if (sCanvas != null && sCanvas.activeSelf) sCanvas.SetActive(false);
                 return;
