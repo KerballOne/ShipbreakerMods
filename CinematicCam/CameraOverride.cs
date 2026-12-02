@@ -63,6 +63,7 @@ namespace CinematicCam
         static void BeforeRender()
         {
             if (!Director.OverridesCamera) return;
+            if (Director.Mode == Director.State.Shot) Pickup.BeforeRender();
             if (Peeking) PeekView(); else Apply();
         }
 

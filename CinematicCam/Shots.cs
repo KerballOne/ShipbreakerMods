@@ -36,6 +36,7 @@ namespace CinematicCam
             sTime = 0f;
             Handheld.Restart();          // the script's snap zooms count from the start of the shot
             Scan.Restart();
+            Pickup.Restart();
             Sight.ResetWatch();
             Particles.Reset();
             sDoneSaid = false;
@@ -122,7 +123,7 @@ namespace CinematicCam
             return true;
         }
 
-        internal static void Stop() { sTarget = null; }
+        internal static void Stop() { sTarget = null; Cards.Show(); }
         internal static Transform? Target => sTarget;
 
         // Set by a script shot: its tracking target and point on it, and its own tripod drift (world m/s).
@@ -142,7 +143,7 @@ namespace CinematicCam
         internal static void ClearForced() { ForcedTarget = null; ForcedDrift = null; ForcedZoomFollow = false; ForcedOrbitAxis = null; ForcedOrbitSpeed = null; ForcedNoTurn = false; ForcedCrane = null; ForcedMomentum = null; }
 
         // An armed shot rolling: from its start again (the setup taken when it was armed stays).
-        internal static void Restart() { sTime = 0f; sDoneSaid = false; Handheld.Restart(); Scan.Restart(); }
+        internal static void Restart() { sTime = 0f; sDoneSaid = false; Handheld.Restart(); Scan.Restart(); Pickup.Restart(); AimOrbit.Restart(); }
 
         // What is at the middle of the screen: the moving body it belongs to (so the shot follows it) and the point hit.
         static bool Aim(out Vector3 point, out Transform target)
@@ -178,12 +179,14 @@ namespace CinematicCam
         {
             sTime += dt;
             if (Plugin.TraceParticles.Value) Particles.Trace(sTime);       // diagnostic: what particle effects play near the camera (a whole-scene search, off by default)
+            Cards.Keep();                 // a script shot's 'hide cards'
             Scan.Tick(sTime);             // a script shot's scanner mode switches
             if (sType == Director.ShotType.Path) { EvaluatePath(); return; }
             if (sType == Director.ShotType.FirstPerson) return;      // nothing to move: your own view
             if (sTarget != null) Sight.Watch(Director.Position, Pivot, sTarget, sTime);
             if (sTarget == null) { Director.StopShot("the target is gone, shot stopped."); return; }
 
+            Pickup.Before();
             var pivot = Pivot;
             switch (sType)
             {
@@ -274,6 +277,8 @@ namespace CinematicCam
                     break;
                 }
             }
+            Pickup.After(sTarget, dt);
+            AimOrbit.After(sTarget, dt);
         }
 
         static float Follow(float lag, float dt) => lag <= 0f ? 1f : 1f - Mathf.Exp(-dt / (lag * 0.33f));

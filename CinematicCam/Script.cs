@@ -24,13 +24,18 @@ namespace CinematicCam
     //   drift 0.5 0 0                a tripod's own slow slide, m/s in the frame's axes (default: a slide scaled to the distance)
     //   zoom follow                  a tripod zooms in as its target gets farther, keeping its size on screen
     //   camup nose                   the camera's up is the ship's nose (inside: level to the decks, which stand under thrust)
-    //   frame part PRF_x             the ship's axes, from the part with that name (e.g. the reactor core) instead of its center
+    //   hide cards                   the village's flat background pictures are not drawn during the shot (Cards.cs)
+    //   aimorbit 220 | 12 | -45 60 | 6 | 45                  around the point the pilot aimed the torpedo at (AimOrbit.cs)
+    //   pickup TheExpanse_Torpedo | 3 2 -10 | 12 | 2 | 60    goes with an object that appears during the shot (Pickup.cs)
+    //   target part                  tracking shots follow the 'frame part' part
+    //   frame part PRF_x | PRF_ythe ship's axes, from the part with that name (e.g. the reactor core) instead of its center
     //   turn off                     a chase rides alongside without turning with the ship (aimed at it; a flip reads)
     //   crane 2                      with turn off: the camera climbs this many degrees a second around the ship (- sinks)
     //   momentum 0.35                with turn off: the camera keeps its speed when the ship brakes or burns, running on
     //                                past it, then springs back (the number: how stiffly, 1/s; lag = acceleration / it²)
     //   render 4                     render slow for this shot: 4 = quarter speed (speed the take up 400%), 2 = half, 1 = off
     //   arm auto                     armed as soon as it is called (call it from the pilot's seat: F11, number, Enter)
+    //   arm hit                      the same, but it rolls when an enemy round lands on your ship (TheExpanse), not when it moves
     //   scan 0 structure | 5 object  the scanner's mode at these seconds into the shot (turn the scanner on first: D-pad up)
     //   pivot 0 0 -65                the point a tracking shot circles or follows, in the frame (default: the ship's center)
     //   orbitaxis nose               an orbit circles the ship's long axis (rolling with it), not world up
@@ -58,10 +63,16 @@ namespace CinematicCam
             internal bool NoTurn;         // turn off: a chase follows the ship's position, not its turning
             internal float? Crane, Momentum;
             internal readonly List<(string word, string rest)> RigLines = new List<(string, string)>();   // type rig: its curves
-            internal readonly List<string> Problems = new List<string>();   // script lines that could not be read (warned when called)
+            internal bool HideCards;      // hide cards: the village's flat pictures not drawn during the shot (Cards.cs)
+            internal float[]? AimOrbit;   // aimorbit: around the torpedo's aim point (AimOrbit.cs)
+            internal string? Pickup;      // pickup: goes with an object that appears during the shot (Pickup.cs)
+            internal Vector3 PickupOffset;
+            internal float PickupAfter, PickupBlend, PickupFov;
+            internal bool TargetPart;    // target part: tracking shots follow the 'frame part' part (e.g. the moving Polaris)
+            internal readonly List<string> Problems =new List<string>();   // script lines that could not be read (warned when called)
             internal float Shake;
             internal float Render = 1f;
-            internal bool AutoArm, OrbitNose;
+            internal bool AutoArm, ArmOnHit, OrbitNose;
             internal Vector3? Pivot;
             internal float? OrbitSpeed;
             internal readonly List<(float at, float fov, float over)> Snaps = new List<(float, float, float)>();
@@ -83,7 +94,11 @@ namespace CinematicCam
             $"SCRIPT shot {sActive.Number}: {sActive.Title} ({sActive.Type}{(sActive.Type == Director.ShotType.Path ? $", {sActive.Keys.Count} keys, {sActive.Seconds:0} s" : "")}" +
             $"{(sActive.Slow ? ", slow" : "")})  ·  Y rolls, hold Y arms  ·  {sActive.Cue}";
 
-        internal static void Clear() { sActive = null; Shots.ClearForced(); Handheld.ClearScript(); Scan.ClearScript(); }
+        internal static void Clear() { sActive = null; Shots.ClearForced(); Handheld.ClearScript(); Scan.ClearScript(); Pickup.Clear(); AimOrbit.Clear(); Cards.SetScript(false); }
+
+        // The ship's nose in its root's own axes, as last found.
+        internal static Vector3 ShipNoseLocal => Survey.ShipRoot != null ? sNoseLocal : Vector3.forward;
+        static Vector3 sNoseLocal = Vector3.forward;
 
         internal static void Load()
         {
@@ -113,11 +128,27 @@ namespace CinematicCam
                             cur!.Ship = rest.Equals("ship", StringComparison.OrdinalIgnoreCase) || rest.Equals("stern", StringComparison.OrdinalIgnoreCase); cur!.FromStern = rest.Equals("stern", StringComparison.OrdinalIgnoreCase); break;
                         case "type": cur!.Type = (Director.ShotType)Enum.Parse(typeof(Director.ShotType), rest, true); break;
                         case "camup": cur!.CamUpNose = rest.Equals("nose", StringComparison.OrdinalIgnoreCase); break;
-                        case "anchor": { var a = rest.Split('|'); cur!.Anchors.Add((a[0].Trim(), V(a[1]))); break; }
+                        case "hide": cur!.HideCards = rest.Equals("cards", StringComparison.OrdinalIgnoreCase); break;
+                        case "aimorbit":
+                        {
+                            var o = rest.Split(new[] { ' ', '\t', '|' }, StringSplitOptions.RemoveEmptyEntries).Select(x => float.Parse(x, Inv)).ToArray();
+                            if (o.Length != 6) throw new FormatException("aimorbit is: distance | height | from to | speed | fov");
+                            cur!.AimOrbit = o;
+                            break;
+                        }
+                        case "pickup":
+                        {
+                            var p = rest.Split('|');
+                            cur!.PickupOffset = V(p[1]); cur!.PickupAfter = float.Parse(p[2].Trim(), Inv);
+                            cur!.PickupBlend = float.Parse(p[3].Trim(), Inv); cur!.PickupFov = float.Parse(p[4].Trim(), Inv);
+                            cur!.Pickup = p[0].Trim();
+                            break;
+                        }
+                        case "anchor":{ var a = rest.Split('|'); cur!.Anchors.Add((a[0].Trim(), V(a[1]))); break; }
                         case "seconds": cur!.Seconds = float.Parse(rest, Inv); break;
                         case "slow": cur!.Slow = rest.Equals("on", StringComparison.OrdinalIgnoreCase) || rest == "1" || rest.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                         case "cue": cur!.Cue = rest; break;
-                        case "target": cur!.TargetShip = rest.Equals("ship", StringComparison.OrdinalIgnoreCase); break;
+                        case "target": cur!.TargetShip = rest.Equals("ship", StringComparison.OrdinalIgnoreCase); cur!.TargetPart = rest.Equals("part", StringComparison.OrdinalIgnoreCase); break;
                         case "drift": cur!.Drift = V(rest); break;
                         case "zoom": cur!.ZoomFollow = rest.Equals("follow", StringComparison.OrdinalIgnoreCase); break;
                         case "turn": cur!.NoTurn = rest.Equals("off", StringComparison.OrdinalIgnoreCase); break;
@@ -125,7 +156,7 @@ namespace CinematicCam
                         case "momentum": cur!.Momentum = float.Parse(rest, Inv); break;
                         case "shake": cur!.Shake = float.Parse(rest, Inv); break;
                         case "render": cur!.Render = Mathf.Clamp(float.Parse(rest, Inv), 1f, 16f); break;
-                        case "arm": cur!.AutoArm = rest.Equals("auto", StringComparison.OrdinalIgnoreCase); break;
+                        case "arm": cur!.ArmOnHit = rest.Equals("hit", StringComparison.OrdinalIgnoreCase); cur!.AutoArm = cur!.ArmOnHit || rest.Equals("auto", StringComparison.OrdinalIgnoreCase); break;
                         case "scan": cur!.Scans.AddRange(Scan.Parse(rest)); break;
                         case "pivot": cur!.Pivot = V(rest); break;
                         case "orbitaxis": cur!.OrbitNose = rest.Equals("nose", StringComparison.OrdinalIgnoreCase); break;
@@ -162,6 +193,7 @@ namespace CinematicCam
 
             // the ship's frame, if the shot uses it: around what the camera is aimed at, else the ship in the bay
             Vector3 origin = Vector3.zero, right = Vector3.right, up = Vector3.up, fwd = Vector3.forward;
+            Transform? part = null;      // frame part: the part found
             if (shot.Type == Director.ShotType.Rig) { shot.Ship = true; shot.TargetShip = true; }   // a rig is always around the ship
             if (shot.Ship)
             {
@@ -175,8 +207,14 @@ namespace CinematicCam
                 // frame part <name>: from that part instead (the ship's axes kept), e.g. the reactor core
                 if (!string.IsNullOrEmpty(shot.Part))
                 {
-                    var part = Survey.ShipRoot != null ? Survey.ShipRoot.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == shot.Part) : null;
-                    if (part == null) part = GameObject.Find(shot.Part!)?.transform;
+                    // (names apart by '|': the first one found, as a part's name differs between ship variants)
+                    var inShip = Survey.ShipRoot != null ? Survey.ShipRoot.GetComponentsInChildren<Transform>(true) : new Transform[0];
+                    foreach (var name in shot.Part!.Split('|').Select(n => n.Trim()))
+                    {
+                        part = inShip.FirstOrDefault(t => t.name == name);
+                        if (part == null) { var go = GameObject.Find(name); if (go != null) part = go.transform; }
+                        if (part != null) break;
+                    }
                     if (part == null) { Director.Warn($"script shot {number}: no part named '{shot.Part}' found."); sActive = null; return; }
                     origin = part.position;
                     var off = origin - Survey.ShipCenter;
@@ -234,12 +272,16 @@ namespace CinematicCam
             Shots.ForcedMomentum = shot.Momentum;
             Handheld.SetScript(shot.Shake, shot.Snaps);
             Scan.SetScript(shot.Scans);
+            if (Survey.HaveShip && Survey.ShipRoot != null) sNoseLocal = Survey.ShipRoot.InverseTransformDirection(Survey.ShipForward);
+            Cards.SetScript(shot.HideCards);
+            if (shot.AimOrbit is float[] o) AimOrbit.SetScript(o[0], o[1], o[2], o[3], o[4], o[5]); else AimOrbit.Clear();
+            if (shot.Pickup != null) Pickup.SetScript(shot.Pickup, shot.PickupOffset, shot.PickupAfter, shot.PickupBlend, shot.PickupFov); else Pickup.Clear();
 
             // line of sight: a tracking shot's start moved to the nearest clear spot if it is blocked; a path's
             // blocked keys reported (not moved: a path is drawn where it is written)
             // (the ship a 'target ship' shot follows is its target here already, so its own parts don't count as blocking)
             if (shot.TargetShip && !shot.Ship) Survey.FindShip(null, out _);
-            var sightTarget = shot.TargetShip && Survey.HaveShip && Survey.ShipRoot != null ? Survey.ShipRoot : Shots.ForcedTarget;
+            var sightTarget = shot.TargetPart && part != null ? part : shot.TargetShip &&Survey.HaveShip && Survey.ShipRoot != null ? Survey.ShipRoot : Shots.ForcedTarget;
             if (shot.Type == Director.ShotType.Rig)
             {
                 // the rig's move, read now, and the camera put where it starts
@@ -302,6 +344,7 @@ namespace CinematicCam
                 }
                 else Director.Warn($"script shot {number}: 'target ship' but no ship found; Y will track what the camera is aimed at.");
             }
+            if (shot.TargetPart && part != null) { Shots.ForcedTarget = part; Shots.ForcedPivot = part.position; }
             // the point a tracking shot circles or follows (script pivot), its orbit axis and speed
             if (shot.Pivot.HasValue) Shots.ForcedPivot = W(shot.Pivot.Value);
             if (shot.OrbitNose) Shots.ForcedOrbitAxis = fwd;
@@ -313,7 +356,7 @@ namespace CinematicCam
             }
             Director.Say($"script shot {shot.Number}: {shot.Title}. {shot.Cue}");
             if (shot.Problems.Count > 0) Director.Warn($"script shot {shot.Number}: " + string.Join("; ", shot.Problems) + " (trailer.txt)");
-            if (shot.AutoArm) Director.ArmNow();      // arm auto: armed at once (rolls when the ship moves)
+            if (shot.AutoArm) Director.ArmNow(shot.ArmOnHit);      // arm auto: armed at once (rolls when the ship moves; arm hit: when it is hit)
         }
     }
 }

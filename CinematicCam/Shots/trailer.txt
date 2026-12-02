@@ -165,6 +165,25 @@ momentum 0.35
 shake 0.3
 cue Coasting straight at any speed, seated: F11, 12, Enter (it arms itself); LB; about 90 s later, when it has stopped, F11
 
+# Shot 30 (2026-12-02): five stock classes under drive (Wombat, Mackerel, Javelin, Gecko, Atlas), the same move on each,
+# cross-faded in post as 24. All from the ship's own length, so each sits the same in the frame: 1.7 lengths out, 8 deg
+# up, aimed a fifth of a length toward the stern to leave room for the plume; from the rear quarter (165 deg) round the
+# starboard side to the front quarter (40 deg) over 16 s, then it holds. No shake: the takes must line up.
+# Each class needs its plumes and a seat from TheExpanse's setup mode (saved in ships.json). Towing off. For the same
+# light and sky in every take: straight up past the light jacks, never turning, brake to a stop, call the shot (it rolls on the first 0.5 m), then full throttle ahead.
+shot 30 | Five classes under drive
+arm auto
+render 4
+type rig
+follow ship
+around = 165 - 125 * smooth(t / 16)
+height 8
+distance = length * 1.7
+aim = 0; 0; -0.2 * length
+fov 45
+hide cards
+cue Straight up past the jacks, no turning; brake to a stop; F11, 30, Enter; full throttle ahead (that rolls it); hands off for 70 real seconds; Back + Y
+
 shot 24 | Scanner sweep
 render 4
 type path
@@ -177,67 +196,158 @@ key -44 13 0 | 0 0 25 | 45
 key -48 16 70 | 0 0 60 | 45
 
 # ---- Act 3: weapons free ---------------------------------------------------------------------------------------- 
-# Acts 3 and 4 are filmed on the Roci skin (the Tachi becomes the Rocinante, like the show): Roci Clean. Shot 21 tows a stock Wombat (Wombat Tow).
+# Acts 3 and 4 are filmed on the Roci skin (the Tachi becomes the Rocinante, like the show): Roci Clean. Shot 21 tows a stock Atlas (Atlas Tow).
 
-shot 15 | Tracers over the shoulder
+# 14, 15, 16 and 18 are mounted on the ship (a chase on a named part), so they look the same parked in the bay and out
+# in space: practice the framing in the bay. Positions are from the builder's joint census (2026-11-25), not seen in
+# game yet. arm auto: after Enter you are back in your own view; the shot rolls when the ship moves, or on Back + Y
+# (in the bay: always Back + Y). Never fire a torpedo in the bay.
+
+# beside and just behind the aft dorsal turret, looking along its barrel
+shot 14 | PDC turret swings
 arm auto
 render 4
-type tripod
-frame ship
+type chase
+frame part PDC_Aft_Dorsal_Body_01
 target ship
-cue Roci Clean: seated, F11, 15, Enter (it arms itself and rolls as you move); PDC short bursts at the turrets ahead; F11 to stop
-key 10 35 -110 | 0 0 400 | 40
+cue Roci Clean, seated, PDC mode: F11, 14, Enter; Back + Y; swing the aim with the right stick; Back + Y to stop
+key 5.83 1.94 -8.65 | 0 0 3 | 50
 
-shot 17 | Torpedo hits the station
+# over the aft dorsal turret's shoulder, looking up the ship's back toward the nose (was a tripod 110 m astern, which
+# the ship flew away from and which sat behind the bay wall). 20 m farther back since 2026-12-02; no shake (it hid in the take as jitter)
+shot 15 | Tracers over the shoulder
+arm hit
+render 4
+type chase
+frame part PDC_Aft_Dorsal_Body_01
+target ship
+hide cards
+cue Roci Clean, seated, PDC mode, Subtitles off: F11, 15, Enter; fly into enemy fire; it rolls on the first hit on your ship (or Back + Y); short bursts; Back + Y to stop
+key -6 10 -34 | 0 3 60 | 55
+
+# in the ship's frame, not on the door (an open door moves the part 4 m up and 3 m aft, and the camera with it). About 24 m
+# ahead of and 9 m above the top tube's mouth (-1.5 12.3 21.3), looking back and down at it: the door (hinged on its top edge)
+# swings up and back, the tube is open behind it, and the torpedo slides out toward and past the camera
+# a rig: rides with the ship; pitched 22.7 deg down, rolled 10 deg clockwise; holds 3 real seconds (0.75 s), then pans clockwise seen
+# from above (to its right, toward port, the way the torpedo passes) 60 deg over 3 s, along its own tilted horizon (so 9.5 deg down too);
+# the pan builds up speed, fastest at about three quarters, then a short soft stop
+shot 16 | Torpedo leaves the tube
 arm auto
 render 4
-type tripod
-frame world
-cue Roci Clean: seated, F11, 17, Enter (it arms itself and rolls as you move); launch a torpedo at the near station; F11 to stop
-key 120 -560 300 | -199 -604 294 | 25
+type rig
+follow ship
+at 6.7 18.4 41.5
+heading = 198.4 + 60 * smooth(clamp((t - 0.75) / 3, 0, 1) ^ 1.7)
+pitch = -22.7 - 9.5 * smooth(clamp((t - 0.75) / 3, 0, 1) ^ 1.7)
+roll -10
+fov 65
+cue Roci Clean, seated, TORP mode (door open): F11, 16, Enter; Back + Y. In space: aim above the ship, RT as soon as it rolls. The pan starts at 3 real seconds and ends at 15. Back + Y to stop
 
-shot 18 | Rail gun fires
+# Shot 29 (2026-12-02): ride the torpedo. Starts beside the top tube's door as 16, a little wider; once the torpedo is
+# 15 m out the camera goes with it over 2 s: it turns on its thrusters in the picture, lights its drive, flies to the
+# target; on the blast the camera backs off 90 m and stays. Needs the CinematicCam build of 2026-12-02 08:28 (pickup).
+# The torpedo is about 14 m long (estimated from the tube), so the camera rides 20 m behind its middle.
+shot 29 | Ride the torpedo
+arm auto
 render 4
 type chase
 frame ship
 target ship
-slow on
-cue Roci skin (Roci Clean): aim at the ship, call it, Y, then charge and release on FIRE
-key 22 8 85 | 0 0 300 | 45
+hide cards
+pickup TheExpanse_Torpedo | 5 4 -20 | 15 | 2 | 60
+cue Roci Clean, seated, clear of the bay, TORP mode: F11, 29, Enter; Back + Y; aim above the ship, RT; after the blast Back + Y
+key 10.5 17.3 11.3 | -1.5 14.3 27.3 | 60
 
+# around the point you aimed the torpedo at, on any target (aimorbit; needs the CinematicCam build of 2026-12-02 09:17 or
+# later): 900 m out (the big yellow station is 856 x 526 m; a small one needs about 250), 15 deg above, a 100 deg arc on the
+# side facing your ship at 5 deg a second (about 22 s). It circles the live aim point too, so the framing can be checked without firing.
+# The chase on the ship under it is only what the shot starts from. Reload first if the target was already hit.
+shot 17 | Torpedo barrage on the station
+arm auto
+render 4
+type chase
+frame ship
+target ship
+hide cards
+aimorbit 900 | 15 | -50 50 | 5 | 50
+cue Roci Clean, fresh load, seated, stopped, TORP: F11, 17, Enter; tap RT for 8 s, moving the aim, the LAST one at the middle; Back + Y; keep tapping RT; 100 real seconds; Back + Y to stop
+key 60 40 60 | 0 0 0 | 45
+
+# beside and behind the muzzle (under the chin), looking past it. No slow motion: with render 4 it ran at 1/16 speed
+shot 18 | Rail gun fires
+arm auto
+render 4
+type chase
+frame part Railgun_Muzzle
+target ship
+cue Roci Clean, seated: pick RAIL FIRST, then F11, 18, Enter; Back + Y; hold RT 6 real seconds, let go; Back + Y to stop. 20+ s between slugs
+key 12 -2 -10 | 0 0 2 | 50
+
+# around the Polaris itself, which moves and only visits some shifts (a red warning if it isn't there)
 shot 19 | Polaris turrets
 arm auto
 render 4
 type orbit
-frame world
-cue Roci Clean: seated, F11, 19, Enter (it arms itself and rolls as you move); fight the Polaris's turrets; F11 to stop
-key 1514 212 68 | 1634 172 8 | 45
+frame part PRF_Polaris
+target part
+hide cards
+cue Roci Clean, seated, Polaris visiting: F11, 19, Enter (it rolls as the Polaris moves); fight its turrets, hold Tab to peek; Back + Y to stop
+key 45 18 -30 | 0 0 0 | 45
+
+# your own view from the command chair, flight HUD on
+shot 20 | Pilot's view
+arm auto
+type firstperson
+render 2
+cue Roci Clean, seated: F11, 20, Enter; it rolls as the ship moves, or Back + Y; Back + Y to stop
 
 # ---- Act 4: haul it home ----------------------------------------------------------------------------------------
 
 # A tripod, not a chase: a towed ship swings on the grapple beam, and a chase turns with it (the whole of space would
-# spin). Port side above the bay rim, ahead of the Master Jack; the beam pulls the Wombat up out of the bay and past.
-# FOV 55 with zoom follow so Beulah, ahead of it on the beam, stays in the frame. The sight check moves the camera if
+# spin). Port side above the bay rim, ahead of the Master Jack; the beam pulls the Atlas up out of the bay and past (if the whole Atlas is over the 200 t limit, tow a big cut section).
+# FOV 55 with zoom follow so Beulah, ahead of it on the beam, stays in the frame (an Atlas is bigger than the Wombat
+# this was set for: widen the FOV if it crowds the frame). The sight check moves the camera if
 # the bay wall blocks the view when the shot is called.
-shot 21 | Beulah tows a Wombat
+shot 21 | Beulah tows an Atlas
 arm auto
 render 4
 type tripod
 frame world
 target ship
 zoom follow
-cue Wombat Tow (FreePlay, default grapple limit): in Beulah, grapple the Wombat first; F11, 21, Enter (it arms itself and rolls as you move); tow it up out of the bay past the camera; F11 to stop
+cue Atlas Tow (FreePlay, default grapple limit): in Beulah, grapple the Atlas first; F11, 21, Enter (it arms itself and rolls as you move); tow it up out of the bay past the camera; F11 to stop
 key -70 55 220 | -6 20 120 | 55
 
+# Shot 28 (2026-12-02), not scripted: the establishing shot for Act 4, in the Hab (Career): walk up to the Hab window
+# and look out at Beulah parked in the bay. The director camera only runs in a shift (GameState Gameplay), not in the
+# Hab, so this is the game's own view: Ctrl + F11 to record, walk to the window, hold on Beulah, Ctrl + F11.
+
+# Shot 27 (2026-12-02): Beulah's cutter slicing a stock Javelin (save: Javelin Cut, FreePlay, Towing on, a new Javelin,
+# KeepShipInBay; default cutter settings). The first version was a rig around the Javelin at 1.3 lengths (89 m): too far
+# out, and behind the bay wall (around 0 60 | 20 120; height 0 18 | 20 10; distance = length * 1.3; fov 45). Now a chase on
+# Beulah, so it is close wherever she cuts: 60 m off her side, above the bay rim, looking between her nose and the bow
+# (the first key, 38 16 -45 | 0 -4 -32 | 50, was for her level and looked over the Javelin: she cuts nose down).
+# The key is in the Javelin's axes (x starboard, y up, z toward its nose) from Beulah's middle, for Beulah hovering over
+# the Javelin's bow, facing its stern, nose down (2026-12-02: she was at (-10, 50, 92)): call it only once she is in place.
+shot 27 | Beulah cuts a Javelin
+arm auto
+render 2
+type chase
+frame part TheExpanse_TowTruck
+target part
+cue Beulah over the Javelin's bow, nose down at it, cutter lined up: F11, 27, Enter; Back + Y if it has not rolled; cut; Back + Y to stop
+key 55 -5 -40 | 0 -24 -24 | 50
+
+# Shot 1's path backwards, on the Roci (2026-12-02): the trailer opens and closes on the same view. Take 1's path put the Hab
+# and the bay wall in front of the ship: key 30.5 15 86 | 0 0 0 | 50, key 65.5 70 266 | 0 0 0 | 40, key 155.5 260 836 | 0 0 0 | 30
 shot 22 | Final pull-back
 render 2
 type path
-frame world
+frame ship
 seconds 15
 cue Roci Clean: Ship parked in the bay: just watch
-key 25 15 150 | -5.5 0 64 | 50
-key 60 70 330 | -5.5 0 64 | 40
-key 150 260 900 | -5.5 0 64 | 30
+key 1.1 36.8 131.9 | 0 0 0 | 60
+key -31.9 529.9 714.3 | 0 0 0 | 30
 
 # ---- long-lens documentary style ---------------------------------------------------------------------------------
 # A long lens from far off, hand-held shake, and a snap zoom 2 s in. Good as a cut-in between shots 9 and 10.

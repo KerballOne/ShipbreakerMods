@@ -105,6 +105,12 @@ namespace CinematicCam
             if (Mode == State.Armed)
             {
                 if (Pad.ViewHeld && Pad.Pressed(InputControlType.Action4) && Time.unscaledTime >= sInputAfter) { Roll(); return; }
+                if (sHitsAtArm >= 0)
+                {
+                    int hits = ShipHits();
+                    if (hits > sHitsAtArm) { Plugin.Log.LogInfo($"[Director] your ship was hit ({hits - sHitsAtArm} round(s)): rolling."); Roll(); }
+                    return;
+                }
                 // roll on motion: the shot starts by itself once the ship (or what it tracks) moves off its spot
                 if (Plugin.RollOnMotion.Value && sArmWatch != null && Time.unscaledTime >= sInputAfter)
                 {
@@ -280,10 +286,28 @@ namespace CinematicCam
 
         // A script shot with "arm auto": armed as soon as it is called (for calling a shot from the pilot's seat, where
         // holding Y would open TheExpanse's weapon wheel).
-        internal static void ArmNow() { if (Mode == State.Free) Arm(); }
+        // onHit ("arm hit"): it rolls when an enemy round lands on your ship (TheExpanse's count), not when the ship moves.
+        internal static void ArmNow(bool onHit = false)
+        {
+            if (Mode != State.Free) return;
+            Arm();
+            if (!onHit || Mode != State.Armed) return;
+            sHitsAtArm = ShipHits();
+            if (sHitsAtArm < 0) Warn("arm hit: TheExpanse's hit count was not found; the shot rolls when the ship moves, or on Back + Y.");
+            else Say("the shot rolls when your ship is hit (or Back + Y). Back + RS click cancels.");
+        }
+
+        static int sHitsAtArm = -1;         // -1: not waiting for a hit
+        static System.Reflection.PropertyInfo? sHits;
+        static int ShipHits()
+        {
+            sHits ??= HarmonyLib.AccessTools.Property(HarmonyLib.AccessTools.TypeByName("TheExpanse.EnemyTurrets"), "ShipHits");
+            return sHits?.GetValue(null) is int n ? n : -1;
+        }
 
         static void Arm()
         {
+            sHitsAtArm = -1;
             if (!Shots.Start(Type)) return;
             Mode = State.Armed;
             sFromArm = true;
