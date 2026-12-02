@@ -1,0 +1,277 @@
+# CinematicCam trailer script, pass 2 (2026-12-01), written from Shots\survey.txt of the trailer save.
+#
+# The bay, from the survey (world meters):
+#   Corvette ('HierarchyParent(Clone)')  center (-5.5, 0, 64), 55 wide, 47 high, 134 long along z (z -3 .. 131),
+#                                        nose +z (bridge chairs at z 84-94), reactor core (-5.5, 0.7, 15)
+#   Master Jack (the Hab)                center (-6.2, 5.9, 118), you start at (-6.3, 14.5, 144)
+#   barge below the ship                 y -29;  light jacks overhead at y 35
+#   nearest station  (-199, -604, 294) 147 m;   Polaris (1634, 172, 8)
+#
+# Bay shots are in world meters (the ship is parked). Shots under way are in the ship's frame: meters from its
+# center, x right, y up, z toward the nose, found when you call the shot (aim at the ship first, or it uses the
+# ship in the bay).
+# key  camera position | point looked at | field of view
+
+# ---- Act 1: the derelict ---------------------------------------------------------------------------------------
+# Reactor (shots 4-6): placed on the plasma ball itself (frame part TheExpanse_ReactorPlasma, TheExpanse's ball, which
+# sits in the ring's middle), not the game's reactor unit; shot 4 circles it around the ship's long axis (orbitaxis
+# nose: the decks' up), level with it. The reactor unit is 36.8 m behind the ship's center,
+# 0.5 m left of the center line; the ball is 45.0 m behind it, the injector bodies about 3 m on its nose side. Keys:
+# behind the injector ring (4-5 m out from the axis, 3.5-4 m toward the nose from the ball), looking down past the
+# injectors at the ball, clear of the big nozzle on the axis.
+
+shot 1 | Wide reveal
+render 2
+type path
+frame world
+seconds 15
+cue Nothing moves: let the stillness play
+key -37.4 529.9 778.3 | -5.5 0 64 | 30
+key -4.4 36.8 195.9 | -5.5 0 64 | 60
+
+shot 2 | Hull close-up
+render 2
+type path
+frame ship
+seconds 16
+cue Ship parked in the bay: Y, a slow dolly along the starboard upper hull toward the bow (in the ship's frame, so wherever it sits)
+key 32 30 -50 | 18 18 -38 | 40
+key 31 29 -10 | 17.5 17.5 2 | 40
+key 29.5 26 40 | 16.5 16 52 | 38
+
+shot 4 | Reactor core
+render 4
+type orbit
+frame part TheExpanse_ReactorPlasma
+camup nose
+cue Inside the reactor chamber: Y, the camera circles the core
+target ship
+pivot 0 0 0
+orbitaxis nose
+key 4.5 0 3.5 | 0 0 0 | 70
+
+shot 5 | Handle flashback
+render 2
+type firstperson
+cue Your own view (any Tachi, all 8 injectors connected): hold Y to arm, it rolls when you move; pull a handle while its lights are red, then Back + Y
+
+shot 6 | Core escalates, donut flare
+render 2
+type firstperson
+cue Your own view (any Tachi, last on that ship): hold Y to arm, it rolls when you move; unbalance the core and let it escalate to the donut flare, then Back + Y
+
+# Shot 25 (2026-12-02): the infestation, in your own view on Tachi Ghost. Cut a protomolecule node (one of the ghost
+# nodes; not the large one on the reactor housing, so shots 4-6 keep it), then turn and find a corpse nearby. Before
+# shot 6 (its flare wrecks the reactor room). Record 30-60 s; the trailer uses a few seconds of the cut and the find.
+shot 25 | Protomolecule node, and a body
+type firstperson
+render 2
+cue Tachi Ghost, your own view, HUD and cutter on: hold Y to arm, it rolls when you move; cut a node until it dies, then turn to the body, then Back + Y
+
+# Shot 26 (2026-12-02): the body, in your own view on Tachi Ghost: a dead crewman in a blue suit drifting by the
+# Deck 7 medbay, under the MCRN and Luna posters. Shot by calling 25 (same setup).
+shot 26 | The corpse
+type firstperson
+render 2
+cue Tachi Ghost, your own view, HUD and cutter on: hold Y to arm, it rolls when you move; find the body and hold on it, then Back + Y
+
+# ---- Act 2: light the torch -------------------------------------------------------------------------------------
+
+shot 7 | Boarding: airlock to the flight deck
+type firstperson
+render 2
+cue Your own view, HUD and MagBoots on: hold Y to arm, it rolls when you start walking; airlock, up the stairs, sit in the command chair, then Back + Y
+# one continuous take; render 2 for about 30 fps (walking is slow); if it looks choppy, try render 4
+
+# shot 8, take 2: side-on to the plume with dark space behind it (take 1, against the pad and the planet, made the
+# additive plume look see-through; that take is kept as B-roll). Filmed under way, called from the seat. Take 2 showed the
+# bay and the elevator tower behind the stern: now aimed across the plume (25 m behind the stern, looking at a point 50 m
+# behind it), flown 1 km out. Take 3 framed only plume (the center is not where I thought): now placed from the stern
+# itself: 55 m to starboard, 8 m forward of the bell, looking 20 m behind it; FOV 32, snaps out to 55. Until the next
+# restart (frame stern needs it), in the ship frame with the bell estimated 40 m behind the center from take 3.
+# Take 4 (15:09): too tight, and looking down at the planet washed the plume out. Now below the plume looking up
+# (black space behind it), 70 m to starboard and 45 m down, looking 45 m behind the bell; FOV 40, snaps out to 65.
+# Take 6 (15:15) as a chase is now B-roll 8b3: shot08b3_plume_chase.mp4. KEEPER: the orbit AROUND the plume (circling
+# the ship's long axis, rolling with it, a slow 25 degrees), shot08_plume_orbit.mp4 (16:35, no O2 leak puffs).
+# The chase setup, if needed again: type chase, no pivot / orbitaxis / orbitspeed, same key.
+shot 8 | Drive plume lights
+render 4
+type orbit
+frame ship
+target ship
+pivot 0 0 -65
+orbitaxis nose
+orbitspeed 2.5
+shake 0.6
+snap 2 65 0.35
+arm auto
+cue Fly about 1 km out, stop; then F11, type 8, Enter (it arms itself); full throttle and HOLD it 20+ real seconds: the camera turns a slow 25 degrees around the plume, the lens snaps wide 8 real seconds in; F11 to stop
+key 70 -45 -55 | 0 0 -65 | 40
+
+# B-roll 8b1 (not a shot to film): shot 8 take 1, from above the stern as the ship climbs out, is shot08b1_plume_climb.mp4.
+# Its setup, if it is ever needed again: chase, world frame, target ship, render 4, key 14 45 -28 | -5.5 0 -3 | 35
+
+# Leaving the bay: the Master Jack (the Hab) is right in front of the nose, so the ship climbs up and over it
+# (its top is about y 20 at z 90-146), then heads out past z 150.
+
+# take 1 raised from y 16 to y 40 (shot 10's low first try looked into the bay wall); port side, close over the Master Jack
+shot 9 | Leaving the bay past the Hab
+render 4
+type tripod
+frame world
+target ship
+cue Standing in the bay: hold Y to arm, sit; climb over the Master Jack at a quarter throttle (it rolls as the ship moves)
+key -45 40 150 | -6 25 110 | 50
+
+# take 3 = KEEPER (2026-12-01, recording fg_1161580_20261201_201037). Above the bay rim (take 2 at y 18 was outside the
+# bay wall, looking into it); the sight check moves it
+# further up / in if the view to the ship is still blocked when the shot is called
+shot 10 | Flyby over the Master Jack
+render 4
+type tripod
+frame world
+target ship
+zoom follow
+cue Seated: Y, then climb over the Master Jack and fly out past the camera at a quarter throttle
+key 60 70 260 | -6 32 140 | 45
+
+shot 11 | Circling the ship under way
+arm auto
+render 4
+type orbit
+frame ship
+target ship
+cue Under way, seated: F11, type 11, Enter (it arms itself and rolls as you move); burn in a straight line; F11 to stop
+key 0 45 170 | 0 0 0 | 50
+
+# Shot 12 (2026-12-02), a rig. Earlier takes: a chase locked to the ship's turn (the flip didn't read), fixed tripods
+# (side-on only as the ship passed, then nose-on), and a no-turn chase swinging the wrong way, in one flat plane.
+# The ship's frame is taken at the call, nose = the way it's flying; after the flip the stern leads.
+#   0 s   behind the starboard beam (around 132), low (15 deg below), 160 m out: the ship coasts, LB, the flip begins
+#   ~9 s  the flip done, the drive lights; the camera swings forward and climbs, the plume side-on
+#   22 s  about 20 deg off the line of travel on the stern's side, 10 deg up, 130 m: a little into the bell; holds
+# follow position: rides with the ship but the ship turns in the frame. momentum: keeps going as the ship brakes,
+# running on about 100 m toward the stern, then easing back after the stop. About 90 real seconds at render 4.
+shot 12 | Flip and burn
+arm auto
+render 4
+type rig
+follow position
+around 0 132 | 9 95 | 22 20
+height 0 -15 | 22 10
+distance 0 160 | 22 130
+fov 0 45 | 22 40
+momentum 0.35
+shake 0.3
+cue Coasting straight at any speed, seated: F11, 12, Enter (it arms itself); LB; about 90 s later, when it has stopped, F11
+
+shot 24 | Scanner sweep
+render 4
+type path
+frame ship
+seconds 18
+# one mode per take (set by hand before Y), crossfaded in post; for switches in the shot: scan 0 structure | 6 object | 12 systems
+cue Tachi Clean, parked 700 m out, seated, scanner on in this take's mode: Y rolls it; one take per mode
+key -48 16 -70 | 0 0 -35 | 45
+key -44 13 0 | 0 0 25 | 45
+key -48 16 70 | 0 0 60 | 45
+
+# ---- Act 3: weapons free ---------------------------------------------------------------------------------------- 
+# Acts 3 and 4 are filmed on the Roci skin (the Tachi becomes the Rocinante, like the show): Roci Clean. Shot 21 tows a stock Wombat (Wombat Tow).
+
+shot 15 | Tracers over the shoulder
+arm auto
+render 4
+type tripod
+frame ship
+target ship
+cue Roci Clean: seated, F11, 15, Enter (it arms itself and rolls as you move); PDC short bursts at the turrets ahead; F11 to stop
+key 10 35 -110 | 0 0 400 | 40
+
+shot 17 | Torpedo hits the station
+arm auto
+render 4
+type tripod
+frame world
+cue Roci Clean: seated, F11, 17, Enter (it arms itself and rolls as you move); launch a torpedo at the near station; F11 to stop
+key 120 -560 300 | -199 -604 294 | 25
+
+shot 18 | Rail gun fires
+render 4
+type chase
+frame ship
+target ship
+slow on
+cue Roci skin (Roci Clean): aim at the ship, call it, Y, then charge and release on FIRE
+key 22 8 85 | 0 0 300 | 45
+
+shot 19 | Polaris turrets
+arm auto
+render 4
+type orbit
+frame world
+cue Roci Clean: seated, F11, 19, Enter (it arms itself and rolls as you move); fight the Polaris's turrets; F11 to stop
+key 1514 212 68 | 1634 172 8 | 45
+
+# ---- Act 4: haul it home ----------------------------------------------------------------------------------------
+
+# A tripod, not a chase: a towed ship swings on the grapple beam, and a chase turns with it (the whole of space would
+# spin). Port side above the bay rim, ahead of the Master Jack; the beam pulls the Wombat up out of the bay and past.
+# FOV 55 with zoom follow so Beulah, ahead of it on the beam, stays in the frame. The sight check moves the camera if
+# the bay wall blocks the view when the shot is called.
+shot 21 | Beulah tows a Wombat
+arm auto
+render 4
+type tripod
+frame world
+target ship
+zoom follow
+cue Wombat Tow (FreePlay, default grapple limit): in Beulah, grapple the Wombat first; F11, 21, Enter (it arms itself and rolls as you move); tow it up out of the bay past the camera; F11 to stop
+key -70 55 220 | -6 20 120 | 55
+
+shot 22 | Final pull-back
+render 2
+type path
+frame world
+seconds 15
+cue Roci Clean: Ship parked in the bay: just watch
+key 25 15 150 | -5.5 0 64 | 50
+key 60 70 330 | -5.5 0 64 | 40
+key 150 260 900 | -5.5 0 64 | 30
+
+# ---- long-lens documentary style ---------------------------------------------------------------------------------
+# A long lens from far off, hand-held shake, and a snap zoom 2 s in. Good as a cut-in between shots 9 and 10.
+
+shot 23 | Long-lens snap on the climb
+render 4
+type tripod
+frame world
+target ship
+zoom follow
+shake 1
+snap 7 6 0.22
+cue Seated: Y, then climb over the Master Jack; the lens snaps in at 7 s, as the ship crests the rim
+key -450 120 520 | -6 35 170 | 14
+
+# ---- Act 2 cut-in: life aboard ------------------------------------------------------------------------------------
+# Your own view through the ship's decks, like shot 7 but deeper in (the trailer uses about 3 s; record 20-30 s).
+shot 13 | Walking the decks
+type firstperson
+render 2
+cue Your own view, HUD and MagBoots on: hold Y to arm, it rolls when you start walking; from the flight deck down through the decks toward the reactor, then Back + Y
+
+# Shot 3 (2026-12-02), a rig: a spiral up the stairwell on the center line, from the reactor to the flight deck
+# (z -38 to +25 from the ship's center, the line that ran the right way). camup nose: the camera's up is the nose
+# (inside, under thrust, the decks stand toward it), so it stays level to the floors. It looks straight out from the
+# center line, turning 18 deg a second (360 over the 20 s rise); tilted up 25 deg at the start (deck 0 looking up the
+# double-height space to deck 2), level by 3 s. follow ship: it rides with the ship, so it works parked or under way.
+shot 3 | Stairwell rise
+render 4
+type rig
+follow ship
+camup nose
+at 0 0 0 -38 | 20 0 0 25
+heading = t * 18
+pitch 0 25 | 3 0
+fov 95
+cue Inside or out, ship parked or under way: F11, 3, Enter, then Y (it rises up the center line on its own)

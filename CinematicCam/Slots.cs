@@ -11,7 +11,7 @@ namespace CinematicCam
     // Keyframes are in world space: the bay does not move, so a path set up around it plays the same every time.
     internal static class Slots
     {
-        internal const int Count = 9;
+        internal const int Count = 30;      // one per shot in the trailer's shot list (Presets), and spares
         internal static int Current { get; private set; } = 1;
         internal static readonly List<Key> Keys = new List<Key>();
         internal static float Seconds { get; private set; } = 12f;
@@ -19,6 +19,30 @@ namespace CinematicCam
         static string Folder => Path.Combine(Path.GetDirectoryName(Plugin.Instance.Info.Location)!, "Shots");
         static string FileFor(int slot) => Path.Combine(Folder, $"slot{slot}.txt");
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        // A shot preset's own slot.
+        internal static void Use(int slot)
+        {
+            Current = Mathf.Clamp(slot, 1, Count);
+            Load();
+        }
+
+        // Before a preset starts its slot over: the old keyframes go to slotN.bak.txt.
+        internal static void Backup()
+        {
+            try
+            {
+                if (File.Exists(FileFor(Current))) File.Copy(FileFor(Current), Path.Combine(Folder, $"slot{Current}.bak.txt"), true);
+                Plugin.Log.LogInfo($"[Director] slot {Current}'s {Keys.Count} keyframe(s) kept in slot{Current}.bak.txt.");
+            }
+            catch (Exception e) { Plugin.Log.LogWarning($"[Director] could not back up slot {Current}: {e.Message}"); }
+        }
+
+        internal static void ClearQuiet()
+        {
+            Keys.Clear();
+            Save();
+        }
 
         internal static void Select(int step)
         {

@@ -6,11 +6,25 @@ namespace CinematicCam
     // keyframes (white) and its path (gray). Nothing but the bars is ever drawn during a shot, so takes stay clean.
     internal static class DirectorOverlay
     {
-        static GUIStyle? sStyle;
+        static GUIStyle? sStyle, sWarnStyle;
+
+        // a warning: big, red, centered, on a dark band (never during a shot)
+        static void DrawWarning()
+        {
+            if (Time.unscaledTime >= Director.WarningUntil || Director.Warning.Length == 0) return;
+            sWarnStyle ??= new GUIStyle(GUI.skin.label) { fontSize = Mathf.Max(18, Screen.height / 30), alignment = TextAnchor.MiddleCenter, wordWrap = true, fontStyle = FontStyle.Bold };
+            var band = new Rect(0, Screen.height * 0.38f, Screen.width, Screen.height * 0.24f);
+            GUI.color = new Color(0, 0, 0, 0.75f);
+            GUI.DrawTexture(band, Texture2D.whiteTexture);
+            GUI.color = new Color(1f, 0.25f, 0.2f, 1f);
+            GUI.Label(new Rect(band.x + 40, band.y, band.width - 80, band.height), "WARNING\n" + Director.Warning, sWarnStyle);
+            GUI.color = Color.white;
+        }
 
         internal static void Draw()
         {
             if (!Director.Live || Event.current.type != EventType.Repaint) return;
+            if (Director.Mode != Director.State.Shot) DrawWarning();
             if (Director.Mode == Director.State.Armed)
             {
                 // seen through your own eyes while you get ready: just the reminder, never in a shot
@@ -30,7 +44,10 @@ namespace CinematicCam
             string text =
                 $"<b>DIRECTOR</b>  {Director.Type}  ·  slot {Slots.Current}: {Slots.Keys.Count} keys, {Slots.Seconds:0} s  ·  FOV {Director.Fov:0}  ·  " +
                 $"EV {Look.ExposureOffset:+0.0;-0.0;0}{(Look.SlowMotion ? "  ·  SLOW" : "")}{(Look.RenderSlow ? $"  ·  RENDER SLOW 1/{Look.RenderSlowFactor:0.#}" : "")}\n" +
-                "A key  B undo (hold: clear)  X shot type  Y play  ·  Back+: D-pad slot/length, A bars, B slow, LS render slow, X overlay, RS leave";
+                "A key  B undo (hold: clear)  X shot type  Y play  ·  Back+: D-pad slot/length, A bars, B slow, LS render slow, X overlay, RB suit, LB next shot, RS leave" +
+                "\nShot list: type its number + Enter" + (Presets.Typed.Length > 0 ? $"  ·  <b>shot {Presets.Typed}_</b>" : "");
+            if (Presets.Active) text += "\n" + Presets.Status;
+            if (Script.Active) text += "\n" + Script.Status;
             if (Time.unscaledTime < Director.MessageUntil) text += "\n" + Director.Message;
             var area = new Rect(16, 16, Screen.width - 32, Screen.height / 4f);
             GUI.color = new Color(0, 0, 0, 0.8f);

@@ -25,9 +25,29 @@ namespace CinematicCam
         static readonly List<Canvas> sHiddenCanvases = new List<Canvas>();
         static float sNextHide;
 
+        // Your own suit stays where you left it (its controls are off while the pad flies the camera), so it is in
+        // the shot unless hidden: every renderer under Player. HideBody sets each session's start; Back + RB switches.
+        internal static bool HideBody;
+        static readonly List<Renderer> sBodyHidden = new List<Renderer>();
+
+        internal static void ToggleBody()
+        {
+            HideBody = !HideBody;
+            if (!HideBody) BodyBack();
+            sNextHide = 0f;
+            Director.Say($"your suit {(HideBody ? "HIDDEN" : "shown")} in the director's view.");
+        }
+
+        static void BodyBack()
+        {
+            foreach (var r in sBodyHidden) if (r != null) r.enabled = true;
+            sBodyHidden.Clear();
+        }
+
         static GameObject? sVolumeObject;
         static Exposure? sExposure;
         static Bloom? sBloom;
+        static HDShadowSettings? sShadows;
         static float sGameEv;
         internal static float ExposureOffset { get; private set; }
 
@@ -38,13 +58,14 @@ namespace CinematicCam
         internal static void Enter()
         {
             OverlayOn = Plugin.Overlay.Value;
+            HideBody = Plugin.HideBody.Value;
             Main.EventSystem.Post(GlassModeChangedEvent.GetEvent(true, true));
             Plugin.Log.LogInfo($"[Director] Glass Mode on (HUD and helmet off); the player's own setting is {(LynxGameUserOptions.EnableGlassMode ? "on" : "off")}, " +
                                $"affects helmet {LynxGameUserOptions.GlassModeAffectHelmet}.");
             sNextHide = 0f;
             Keep();
             ExposureOffset = 0f;
-            if (Plugin.BloomOff.Value) MakeVolume();
+            if (Plugin.BloomOff.Value || Plugin.ShadowDistance.Value > 0f) MakeVolume();
         }
 
         internal static void Leave()
@@ -54,6 +75,7 @@ namespace CinematicCam
             sHidden.Clear();
             foreach (var c in sHiddenCanvases) if (c != null) c.enabled = true;
             sHiddenCanvases.Clear();
+            BodyBack();
             if (sVolumeObject != null) sVolumeObject.SetActive(false);
             SlowMotion = false;
             RenderSlow = false;
@@ -65,8 +87,18 @@ namespace CinematicCam
         internal static void Keep()
         {
             KeepSlowMotion();
-            if (!Plugin.HidePlayer.Value || Time.unscaledTime < sNextHide) return;
+            if (Time.unscaledTime < sNextHide) return;
             sNextHide = Time.unscaledTime + 1f;     // again once a second: switching tools switches new pieces on
+            if (HideBody)
+            {
+                int had = sBodyHidden.Count;
+                var player = GameObject.Find("Player");
+                if (player != null)
+                    foreach (var r in player.GetComponentsInChildren<Renderer>(false))
+                        if (r.enabled && !sHidden.Contains(r)) { r.enabled = false; sBodyHidden.Add(r); }
+                if (sBodyHidden.Count > had) Plugin.Log.LogInfo($"[Director] suit hidden: {sBodyHidden.Count} renderer(s) under Player.");
+            }
+            if (!Plugin.HidePlayer.Value) return;
             int before = sHidden.Count + sHiddenCanvases.Count;
             foreach (var path in ToolRoots)
             {
@@ -85,10 +117,13 @@ namespace CinematicCam
         {
             // Start from the game's own exposure compensation (its highest-priority global volume that sets one).
             float best = float.NegativeInfinity; int layer = 0; sGameEv = 0f;
+            float gameShadow = -1f, shadowBest = float.NegativeInfinity;
             foreach (var v in Resources.FindObjectsOfTypeAll<Volume>())
             {
                 if (v == null || !v.gameObject.scene.IsValid() || !v.isActiveAndEnabled || !v.isGlobal || v.sharedProfile == null) continue;
                 if (sVolumeObject != null && v.gameObject == sVolumeObject) continue;
+                if (v.sharedProfile.TryGet<HDShadowSettings>(out var hs) && hs.active && hs.maxShadowDistance.overrideState && v.priority > shadowBest)
+                { shadowBest = v.priority; gameShadow = hs.maxShadowDistance.value; }
                 if (v.sharedProfile.TryGet<Exposure>(out var e) && e.active && v.priority > best)
                 {
                     best = v.priority; layer = v.gameObject.layer;
@@ -105,12 +140,18 @@ namespace CinematicCam
                 var profile = ScriptableObject.CreateInstance<VolumeProfile>();
                 sBloom = profile.Add<Bloom>(false);
                 sExposure = profile.Add<Exposure>(false);
+                sShadows = profile.Add<HDShadowSettings>(false);
                 vol.sharedProfile = profile;
             }
             sVolumeObject.layer = layer;
             ExposureOffset = 0f;
             sExposure!.compensation.Override(sGameEv);
             if (Plugin.BloomOff.Value) sBloom!.intensity.Override(0f); else sBloom!.intensity.overrideState = false;
+            // shadows drawn this far out (the game's own distance is short, so far hulls in wide shots go flat)
+            if (Plugin.ShadowDistance.Value > 0f) sShadows!.maxShadowDistance.Override(Plugin.ShadowDistance.Value);
+            else sShadows!.maxShadowDistance.overrideState = false;
+            Plugin.Log.LogInfo($"[Director] look volume on: bloom {(Plugin.BloomOff.Value ? "off" : "as the game has it")}, shadows to " +
+                               $"{(Plugin.ShadowDistance.Value > 0f ? $"{Plugin.ShadowDistance.Value:0} m" : "the game's distance")} (the game's: {(gameShadow >= 0f ? $"{gameShadow:0} m" : "its default")})."); 
             sVolumeObject.SetActive(true);
         }
 
@@ -137,7 +178,16 @@ namespace CinematicCam
 
         // Render slow: the game AND the camera run at 1/RenderSlowFactor, so a game that draws few frames a second still
         // gets a frame every few milliseconds of game time; the take is sped back up by the same factor in the editor.
-        internal static float RenderSlowFactor => Mathf.Clamp(Plugin.RenderSlowFactor.Value, 1f, 16f);
+        internal static float? FactorOverride;      // a script shot's own render speed (render N)
+        internal static float RenderSlowFactor => Mathf.Clamp(FactorOverride ?? Plugin.RenderSlowFactor.Value, 1f, 16f);
+
+        // A script shot's render speed: factor 1 = off, 2 = half speed, 4 = quarter speed.
+        internal static void SetRender(float factor)
+        {
+            FactorOverride = factor > 1f ? factor : (float?)null;
+            RenderSlow = factor > 1f;
+            KeepSlowMotion();
+        }
         internal static float CameraTimeScale => RenderSlow ? 1f / RenderSlowFactor : 1f;
 
         internal static void ToggleRenderSlow()

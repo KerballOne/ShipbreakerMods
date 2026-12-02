@@ -16,6 +16,11 @@ namespace CinematicCam
         static Vector3 sPivotLocal;
         static Vector3 sOffsetLocal;                // Chase: the camera in the target's axes
         static Quaternion sRotationLocal;           // Chase: the camera's aim in the target's axes
+        static Vector3 sOffsetWorld, sUpWorld;      // Chase with no turn: camera minus pivot and its up, world axes
+        static Vector3 sFlat0;                      //   its starting direction around the ship (flat, across the up)
+        static float sElevation0, sRadius;          //   its starting height above that, in degrees, and its distance
+        static Vector3 sLag, sLagVel, sLastPivot, sLastVel;   // momentum: the camera's lag behind the ship's speed changes
+        static bool sHaveLast, sHaveVel;
         static Vector3 sOrbitOffset;                // Orbit: camera minus pivot, in world axes, at angle 0
         static float sOrbitAngle, sOrbitRate, sOrbitScale;
 
@@ -29,7 +34,17 @@ namespace CinematicCam
         {
             sType = type;
             sTime = 0f;
+            Handheld.Restart();          // the script's snap zooms count from the start of the shot
+            Scan.Restart();
+            Sight.ResetWatch();
+            Particles.Reset();
             sDoneSaid = false;
+            if (type == Director.ShotType.FirstPerson)
+            {
+                sTarget = null;
+                Director.Say("first-person shot: your own view, HUD and tool as they are.");
+                return true;
+            }
             if (type == Director.ShotType.Path)
             {
                 if (Slots.Keys.Count < 2) { Director.Say($"slot {Slots.Current} needs at least 2 keyframes (A adds one)."); return false; }
@@ -38,7 +53,25 @@ namespace CinematicCam
                 return true;
             }
 
-            if (!Aim(out var hit, out var target))
+            if (type == Director.ShotType.Rig)
+            {
+                if (ForcedTarget == null) { Director.Say("a rig shot needs its ship: call it from the script (number, Enter)."); return false; }
+                sTarget = ForcedTarget;
+                sPivotLocal = sTarget.InverseTransformPoint(ForcedPivot);
+                Rig.Begin();
+                Director.Say($"rig on '{sTarget.name}'.");
+                return true;
+            }
+
+            Transform target;
+            Vector3 hit;
+            if (ForcedTarget != null)
+            {
+                // a script shot's own target (the ship), whatever the camera's center line happens to hit
+                target = ForcedTarget;
+                hit = ForcedPivot;
+            }
+            else if (!Aim(out hit, out target))
             {
                 Director.Say("nothing at the center of the screen to track (aim the free camera at it, within 5 km).");
                 return false;
@@ -46,17 +79,43 @@ namespace CinematicCam
             sTarget = target;
             sPivotLocal = target.InverseTransformPoint(hit);
             var pivot = Pivot;
+            // Tripod drift: the script's own (world m/s), else a slow slide sideways and a little in, scaled to the
+            // distance, so a tracking shot of something parked is never a still frame
+            float distance = Vector3.Distance(Director.Position, pivot);
+            var toPivot = distance > 0.01f ? (pivot - Director.Position) / distance : Director.Rotation * Vector3.forward;
+            var side = Vector3.Cross(Vector3.up, toPivot).normalized;
+            sDrift = ForcedDrift ?? (side * 1f + toPivot * 0.35f) * (distance * Mathf.Max(Plugin.TripodDrift.Value, 0f));
+            sZoomFrom = distance; sZoomFov = Director.Fov;
             switch (type)
             {
                 case Director.ShotType.Orbit:
-                    sOrbitOffset = Director.Position - pivot;
                     sOrbitAngle = 0f;
-                    sOrbitRate = Plugin.OrbitSpeed.Value;
+                    sOrbitRate = ForcedOrbitSpeed ?? Plugin.OrbitSpeed.Value;
                     sOrbitScale = 1f;
+                    if (ForcedOrbitAxis.HasValue)
+                    {
+                        // around an axis of the target's own (the ship's long axis): everything kept in the target's axes,
+                        // so the circle turns and moves with it
+                        sOrbitAxisLocal = target.InverseTransformDirection(ForcedOrbitAxis.Value).normalized;
+                        sOrbitOffsetLocal = target.InverseTransformDirection(Director.Position - pivot);
+                        sOrbitUpLocal = target.InverseTransformDirection(Director.Rotation * Vector3.up);
+                    }
+                    else sOrbitAxisLocal = Vector3.zero;
+                    sOrbitOffset = Director.Position - pivot;
                     break;
                 case Director.ShotType.Chase:
                     sOffsetLocal = target.InverseTransformPoint(Director.Position);
                     sRotationLocal = Quaternion.Inverse(target.rotation) * Director.Rotation;
+                    sOffsetWorld = Director.Position - pivot;
+                    sUpWorld = target.up;      // the ship's up as it starts (its root turns with it), kept in world axes
+                    {
+                        float upPart = Vector3.Dot(sOffsetWorld, sUpWorld);
+                        var flat = sOffsetWorld - sUpWorld * upPart;
+                        sElevation0 = Mathf.Atan2(upPart, flat.magnitude) * Mathf.Rad2Deg;
+                        sFlat0 = flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.Cross(sUpWorld, Vector3.right).normalized;
+                        sRadius = sOffsetWorld.magnitude;
+                    }
+                    sLag = sLagVel = Vector3.zero; sHaveLast = false; sHaveVel = false;
                     break;
             }
             Director.Say($"{type} on '{target.name}', {Vector3.Distance(Director.Position, pivot):0} m away.");
@@ -64,9 +123,26 @@ namespace CinematicCam
         }
 
         internal static void Stop() { sTarget = null; }
+        internal static Transform? Target => sTarget;
+
+        // Set by a script shot: its tracking target and point on it, and its own tripod drift (world m/s).
+        internal static Transform? ForcedTarget;
+        internal static Vector3 ForcedPivot;
+        internal static Vector3? ForcedDrift;
+        internal static bool ForcedZoomFollow;           // tripod: zoom in as the target gets farther, keeping its size
+        static float sZoomFrom, sZoomFov;
+        static Vector3 sDrift;
+        internal static Vector3? ForcedOrbitAxis;        // orbit around this world direction, taken into the target's axes
+        internal static float? ForcedOrbitSpeed;
+        static Vector3 sOrbitAxisLocal, sOrbitOffsetLocal, sOrbitUpLocal = Vector3.up;
+        internal static bool ForcedNoTurn;               // chase: follow the target's position only, not its turning
+        internal static float? ForcedCrane;              // no-turn chase: degrees per second the camera climbs (- sinks)
+        internal static float? ForcedMomentum;           // no-turn chase: the spring (1/s) holding the camera to the ship
+                                                         // when the ship speeds up or slows down; it lags, then catches up
+        internal static void ClearForced() { ForcedTarget = null; ForcedDrift = null; ForcedZoomFollow = false; ForcedOrbitAxis = null; ForcedOrbitSpeed = null; ForcedNoTurn = false; ForcedCrane = null; ForcedMomentum = null; }
 
         // An armed shot rolling: from its start again (the setup taken when it was armed stays).
-        internal static void Restart() { sTime = 0f; sDoneSaid = false; }
+        internal static void Restart() { sTime = 0f; sDoneSaid = false; Handheld.Restart(); Scan.Restart(); }
 
         // What is at the middle of the screen: the moving body it belongs to (so the shot follows it) and the point hit.
         static bool Aim(out Vector3 point, out Transform target)
@@ -101,24 +177,79 @@ namespace CinematicCam
         internal static void Evaluate(float dt)
         {
             sTime += dt;
+            if (Plugin.TraceParticles.Value) Particles.Trace(sTime);       // diagnostic: what particle effects play near the camera (a whole-scene search, off by default)
+            Scan.Tick(sTime);             // a script shot's scanner mode switches
             if (sType == Director.ShotType.Path) { EvaluatePath(); return; }
+            if (sType == Director.ShotType.FirstPerson) return;      // nothing to move: your own view
+            if (sTarget != null) Sight.Watch(Director.Position, Pivot, sTarget, sTime);
             if (sTarget == null) { Director.StopShot("the target is gone, shot stopped."); return; }
 
             var pivot = Pivot;
             switch (sType)
             {
+                case Director.ShotType.Rig:
+                {
+                    Rig.Pose(sTime, dt, out var p, out var r, out var f);
+                    Director.Position = p; Director.Rotation = r; Director.Fov = f;
+                    break;
+                }
                 case Director.ShotType.Orbit:
                 {
                     float ramp = Mathf.SmoothStep(0f, 1f, sTime / 1.5f);      // ease into the turn
                     sOrbitAngle += sOrbitRate * ramp * dt;
-                    Director.Position = pivot + Quaternion.AngleAxis(sOrbitAngle, Vector3.up) * sOrbitOffset * sOrbitScale;
-                    Director.Rotation = Quaternion.LookRotation(pivot - Director.Position, Vector3.up);
+                    if (sOrbitAxisLocal != Vector3.zero)
+                    {
+                        // around the target's own axis, rolling with the circle
+                        var turn = Quaternion.AngleAxis(sOrbitAngle, sOrbitAxisLocal);
+                        Director.Position = pivot + sTarget.TransformDirection(turn * sOrbitOffsetLocal * sOrbitScale);
+                        Director.Rotation = Quaternion.LookRotation(pivot - Director.Position, sTarget.TransformDirection(turn * sOrbitUpLocal));
+                    }
+                    else
+                    {
+                        Director.Position = pivot + Quaternion.AngleAxis(sOrbitAngle, Vector3.up) * sOrbitOffset * sOrbitScale;
+                        Director.Rotation = Quaternion.LookRotation(pivot - Director.Position, Vector3.up);
+                    }
                     break;
                 }
                 case Director.ShotType.Chase:
                 {
-                    var wantPos = sTarget.TransformPoint(sOffsetLocal);
-                    var wantRot = sTarget.rotation * sRotationLocal;
+                    // no turn: rides alongside at the same world offset, aimed at the ship, so the ship turns in the
+                    // frame (a flip reads) instead of space turning behind it
+                    // (with orbitspeed it also swings around the ship, about the camera's starting up, at that many
+                    // degrees per second: from ahead of the ship to behind it, say, to see both sides of a burn)
+                    // (crane: it also climbs or sinks at that many degrees per second, so it doesn't stay in one plane)
+                    // (momentum: it keeps its speed a while when the ship's changes, so as the ship brakes the camera
+                    // runs on past it toward where it is going, then eases back once it stops)
+                    var offset = sOffsetWorld;
+                    var look = pivot;
+                    if (ForcedNoTurn)
+                    {
+                        var flat = Quaternion.AngleAxis((ForcedOrbitSpeed ?? 0f) * sTime, sUpWorld) * sFlat0;
+                        float elev = Mathf.Clamp(sElevation0 + (ForcedCrane ?? 0f) * sTime, -80f, 80f) * Mathf.Deg2Rad;
+                        offset = (flat * Mathf.Cos(elev) + sUpWorld * Mathf.Sin(elev)) * sRadius;
+                        if (ForcedMomentum.HasValue && dt > 1e-5f)
+                        {
+                            float w = Mathf.Max(ForcedMomentum.Value, 0.01f);
+                            if (sHaveLast)
+                            {
+                                // the ship's own rigidbody speed (smooth); else from how far it moved this frame
+                                var body = sTarget.GetComponent<Rigidbody>();
+                                var vel = body != null ? body.velocity : (pivot - sLastPivot) / dt;
+                                if (sHaveVel)
+                                {
+                                    sLagVel -= vel - sLastVel;          // the camera keeps the speed the ship just lost
+                                    sLagVel += (-2f * w * sLagVel - w * w * sLag) * dt;
+                                    sLag += sLagVel * dt;
+                                }
+                                sLastVel = vel; sHaveVel = true;
+                            }
+                            sLastPivot = pivot; sHaveLast = true;
+                            offset += sLag;
+                            look = pivot + sLag * 0.3f;               // the aim leads a little toward where it drifts
+                        }
+                    }
+                    var wantPos = ForcedNoTurn ? pivot + offset : sTarget.TransformPoint(sOffsetLocal);
+                    var wantRot = ForcedNoTurn ? Quaternion.LookRotation(look - wantPos, sUpWorld) : sTarget.rotation * sRotationLocal;
                     // the first frame of a shot starts on its spot (an armed chase's target has moved since it was armed)
                     float k = sTime <= dt ? 1f : Follow(Plugin.ChaseLag.Value, dt);
                     Director.Position = Vector3.Lerp(Director.Position, wantPos, k);
@@ -127,10 +258,19 @@ namespace CinematicCam
                 }
                 case Director.ShotType.Tripod:
                 {
+                    float ramp = Mathf.SmoothStep(0f, 1f, sTime / 1.5f);      // ease into the drift
+                    Director.Position += sDrift * (ramp * dt);
                     var to = pivot - Director.Position;
                     if (to.sqrMagnitude < 0.01f) break;
                     var want = Quaternion.LookRotation(to, Vector3.up);
                     Director.Rotation = Quaternion.Slerp(Director.Rotation, want, Follow(Plugin.TripodLag.Value, dt));
+                    if (ForcedZoomFollow && sZoomFrom > 0.1f)
+                    {
+                        // the target's size on screen kept from the start (narrower as it gets farther, never wider)
+                        float d = to.magnitude;
+                        float fov = 2f * Mathf.Atan(Mathf.Tan(sZoomFov * 0.5f * Mathf.Deg2Rad) * sZoomFrom / Mathf.Max(d, 0.1f)) * Mathf.Rad2Deg;
+                        Director.Fov = Mathf.Clamp(fov, 6f, sZoomFov);
+                    }
                     break;
                 }
             }

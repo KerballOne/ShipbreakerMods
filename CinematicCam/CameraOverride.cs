@@ -29,7 +29,7 @@ namespace CinematicCam
 
         internal static void KeepLast()
         {
-            if (!Director.Drawing) { PutFovBack(); return; }
+            if (!Director.OverridesCamera) { PutFovBack(); return; }
             Application.onBeforeRender -= BeforeRender;
             Application.onBeforeRender += BeforeRender;
         }
@@ -39,11 +39,12 @@ namespace CinematicCam
         {
             static void Postfix(ActiveCameraTransformSystem __instance)
             {
-                if (!Director.Drawing) return;
+                if (!Director.OverridesCamera) { Director.Evaluate(); return; }
                 try
                 {
                     Director.Evaluate();            // a shot's pose for this frame, with its target where it is now
-                    if (!Director.Drawing) return;
+                    if (!Director.OverridesCamera) return;
+                    if (Peeking) { PeekView(); return; }   // the shot runs on; you see your own view
                     Apply();
                     // the camera entity's own LocalToWorld too, for ECS systems that read the camera from there
                     var em = __instance.EntityManager;
@@ -61,7 +62,27 @@ namespace CinematicCam
 
         static void BeforeRender()
         {
-            if (Director.Drawing) Apply();
+            if (!Director.OverridesCamera) return;
+            if (Peeking) PeekView(); else Apply();
+        }
+
+        // Peek (hold PeekKey, Tab): during a shot, your own view, with the game's own zoom; the shot keeps running.
+        static bool sPeekSaid;
+        internal static bool Peeking
+        {
+            get
+            {
+                bool held = Director.Mode == Director.State.Shot && Plugin.PeekKey.Value.MainKey != KeyCode.None && Input.GetKey(Plugin.PeekKey.Value.MainKey);
+                if (held && !sPeekSaid) { sPeekSaid = true; Plugin.Log.LogInfo("[Director] peek: your own view while the shot runs."); }
+                if (!held) sPeekSaid = false;
+                return held;
+            }
+        }
+
+        static void PeekView()
+        {
+            var camera = LynxCameraController.MainCamera;
+            if (camera != null && sFovChanged) camera.fieldOfView = sGameFov;
         }
 
         static void Apply()
@@ -74,9 +95,22 @@ namespace CinematicCam
                 sLoggedFirst = true;
                 Plugin.Log.LogInfo($"[Director] the game's camera is at the director's pose {Director.Position} for the whole frame (the game had it at {camera.transform.position}).");
             }
-            camera.transform.SetPositionAndRotation(Director.Position, Director.Rotation);
-            camera.fieldOfView = Director.Fov;
+            // the picture's final aim and zoom: the shot's own plus the hand-held shake and snap zooms, worked out once
+            // a frame (Apply runs twice a frame: after the game places its camera, and just before drawing)
+            if (Time.frameCount != sOutFrame)
+            {
+                sOutFrame = Time.frameCount;
+                sOutRotation = Director.Rotation;
+                sOutFov = Director.Fov;
+                Handheld.Apply(ref sOutRotation, ref sOutFov, Time.unscaledDeltaTime * Look.CameraTimeScale);
+            }
+            camera.transform.SetPositionAndRotation(Director.Position, sOutRotation);
+            camera.fieldOfView = sOutFov;
         }
+
+        static int sOutFrame = -1;
+        static Quaternion sOutRotation = Quaternion.identity;
+        static float sOutFov = 60f;
 
         static void PutFovBack()
         {

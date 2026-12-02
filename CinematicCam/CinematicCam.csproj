@@ -25,6 +25,8 @@
     <Reference Include="UnityEngine.CoreModule" HintPath="$(GameDir)\Shipbreaker_Data\Managed\UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="UnityEngine.IMGUIModule" HintPath="$(GameDir)\Shipbreaker_Data\Managed\UnityEngine.IMGUIModule.dll" Private="false" />
     <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(GameDir)\Shipbreaker_Data\Managed\UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="UnityEngine.VFXModule" HintPath="$(GameDir)\Shipbreaker_Data\Managed\UnityEngine.VFXModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ParticleSystemModule" HintPath="$(GameDir)\Shipbreaker_Data\Managed\UnityEngine.ParticleSystemModule.dll" Private="false" />
     <Reference Include="UnityEngine.UIModule" HintPath="$(GameDir)\Shipbreaker_Data\Managed\UnityEngine.UIModule.dll" Private="false" />
     <Reference Include="UnityEngine.UI"       HintPath="$(GameDir)\Shipbreaker_Data\Managed\UnityEngine.UI.dll"       Private="false" />
     <Reference Include="UnityEngine.PhysicsModule" HintPath="$(GameDir)\Shipbreaker_Data\Managed\UnityEngine.PhysicsModule.dll" Private="false" />

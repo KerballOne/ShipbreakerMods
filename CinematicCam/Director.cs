@@ -30,13 +30,17 @@ namespace CinematicCam
     internal static class Director
     {
         internal enum State { Off, Free, Armed, Shot }
-        internal enum ShotType { Path, Orbit, Chase, Tripod }
+        internal enum ShotType { Path, Orbit, Chase, Tripod, FirstPerson, Rig }     // FirstPerson, Rig: script only (X cycles the first four)
 
         internal static State Mode { get; private set; }
         internal static ShotType Type { get; private set; }
         internal static bool Live => Mode != State.Off;
         // The director's view is on screen (not while a shot is armed: then you see through your own eyes).
         internal static bool Drawing => Mode == State.Free || Mode == State.Shot;
+        // a first-person shot: your own view, nothing hidden or moved; only render slow (and slow motion) apply
+        internal static bool FirstPersonShot => Mode == State.Shot && Type == ShotType.FirstPerson;
+        // the director's camera is what you see (not in a first-person shot)
+        internal static bool OverridesCamera => Drawing && !FirstPersonShot;
         static bool sFromArm;                           // the shot playing was armed: stopping it goes back to the suit
         static float sYHeldSince = -1f;
         static (bool letterbox, bool slow, bool renderSlow) sArmedLook;
@@ -56,9 +60,10 @@ namespace CinematicCam
         static readonly float[] SpeedSteps = { 0.25f, 1f, 4f, 16f };
         static float sBHeldSince = -1f;
         static bool sBCleared;
+        static float sBackHeldSince = -1f; static bool sBackHeldSaid;
         static float sInputAfter;                       // no input before this (a menu was just closed)
 
-        internal static bool PadWithGame => Mode == State.Shot && Plugin.PadToGameDuringShots.Value;
+        internal static bool PadWithGame => Mode == State.Shot && (Plugin.PadToGameDuringShots.Value || Type == ShotType.FirstPerson);
         internal static string Message = "";
         internal static float MessageUntil;
 
@@ -66,6 +71,18 @@ namespace CinematicCam
         {
             Message = text; MessageUntil = Time.unscaledTime + 2.5f;
             Plugin.Log.LogInfo("[Director] " + text);
+        }
+
+        // Something went wrong that changes the take: big and red in the middle of the screen for 8 s (outside shots
+        // only, so takes stay clean), and in the log as a warning.
+        internal static string Warning = "";
+        internal static float WarningUntil;
+        internal static void Warn(string text)
+        {
+            Warning = Warning.Length > 0 && Time.unscaledTime < WarningUntil ? Warning + "\n" + text : text;
+            WarningUntil = Time.unscaledTime + 8f;
+            Message = text; MessageUntil = Time.unscaledTime + 8f;
+            Plugin.Log.LogWarning("[Director] " + text);
         }
 
         static bool InGameplay => GameSession.CurrentGameState == GameSession.GameState.Gameplay;
@@ -82,20 +99,39 @@ namespace CinematicCam
             }
             if (!Live) return;
             if (LynxCameraController.MainCamera == null) { Exit("camera gone"); return; }
+            Scan.Keep();          // the scanner's highlights reach the whole ship while the director camera is on
 
             // Armed: you are back in your suit (walk to the chair, sit down); Back + Y rolls the shot.
             if (Mode == State.Armed)
             {
-                if (Pad.ViewHeld && Pad.Pressed(InputControlType.Action4) && Time.unscaledTime >= sInputAfter) Roll();
+                if (Pad.ViewHeld && Pad.Pressed(InputControlType.Action4) && Time.unscaledTime >= sInputAfter) { Roll(); return; }
+                // roll on motion: the shot starts by itself once the ship (or what it tracks) moves off its spot
+                if (Plugin.RollOnMotion.Value && sArmWatch != null && Time.unscaledTime >= sInputAfter)
+                {
+                    float moved = Vector3.Distance(sArmWatch.position, sArmWatchAt);
+                    if (moved > 0.5f)
+                    {
+                        Plugin.Log.LogInfo($"[Director] '{sArmWatch.name}' moved {moved:0.0} m since the shot was armed: rolling.");
+                        Roll();
+                    }
+                }
                 return;
             }
 
             if (PadWithGame) SuitActions.Restore(); else SuitActions.KeepOff();
-            Look.Keep();
+            if (FirstPersonShot) Look.KeepSlowMotion(); else Look.Keep();
             if (Time.unscaledTime < sInputAfter) return;
 
             float dt = CameraDeltaTime;
-            if (Pad.ViewHeld) { Combos(); return; }
+            // the shot number (keyboard) is read whatever the controller is doing, so a held Back can't block it
+            if (Mode == State.Free) Presets.Keyboard();
+            if (Pad.ViewHeld)
+            {
+                if (sBackHeldSince < 0f) sBackHeldSince = Time.unscaledTime;
+                else if (!sBackHeldSaid && Time.unscaledTime - sBackHeldSince > 2f) { sBackHeldSaid = true; Plugin.Log.LogInfo("[Director] Back (View) has been held for 2 s: only the Back + button combos are read."); }
+                Combos(); return;
+            }
+            sBackHeldSince = -1f; sBackHeldSaid = false;
 
             if (Mode == State.Free) FreeInput(dt);
             else if (!PadWithGame) ShotInput(dt);
@@ -112,6 +148,9 @@ namespace CinematicCam
             sVelocity = Vector3.zero; sTurnRate = Vector3.zero;
             Mode = State.Free;
             Slots.Load();
+            Presets.KeyboardSaid = false;
+            Script.Load();
+            Survey.OnEnter();
             Look.Enter();
             SuitActions.KeepOff();
             Say($"director camera ON - {Type}, slot {Slots.Current} ({Slots.Keys.Count} keyframes, {Slots.Seconds:0} s); look Y {(GameInvertY() != Plugin.InvertLookY.Value ? "inverted" : "normal")} (game Invert Y {GameInvertY()}, InvertLookY {Plugin.InvertLookY.Value}).");
@@ -124,9 +163,24 @@ namespace CinematicCam
             Mode = State.Off;
             sFromArm = false;
             Shots.Stop();
+            Scan.Leave();
             SuitActions.Restore();
             if (drawing) Look.Leave();          // armed: already left
             Plugin.Log.LogInfo($"[Director] director camera OFF ({why}).");
+        }
+
+        internal static void SetType(ShotType type) => Type = type;
+
+        // Jump the free camera to a pose (a shot preset's planned position), at rest.
+        internal static void SetPose(Vector3 position, Quaternion rotation, float fov)
+        {
+            Position = position;
+            Rotation = rotation;
+            Fov = Mathf.Clamp(fov, 4f, 100f);
+            FromRotation(rotation);
+            sRoll = 0f;
+            Rotation = Quaternion.Euler(sPitch, sYaw, sRoll);
+            sVelocity = Vector3.zero; sTurnRate = Vector3.zero;
         }
 
         static void FromRotation(Quaternion q)
@@ -178,7 +232,11 @@ namespace CinematicCam
             }
             if (Pad.Pressed(InputControlType.RightStickButton)) { sRoll = 0f; Fov = sGameFov; sTurnRate.z = 0f; Say("horizon level, zoom reset."); }
 
-            if (Pad.Pressed(InputControlType.Action1)) Slots.Add(new Key(Position, Rotation, Fov));
+            if (Pad.Pressed(InputControlType.Action1))
+            {
+                if (Presets.Pending) Presets.Accept();      // a shot from the list: keep this position, jump to the next
+                else Slots.Add(new Key(Position, Rotation, Fov));
+            }
             if (Pad.Pressed(InputControlType.Action2)) { sBHeldSince = Time.unscaledTime; sBCleared = false; }
             if (Pad.Held(InputControlType.Action2) && sBHeldSince >= 0f && !sBCleared && Time.unscaledTime - sBHeldSince > 0.8f)
             {
@@ -205,9 +263,24 @@ namespace CinematicCam
             else if (sYHeldSince >= 0f && Pad.Released(InputControlType.Action4))
             {
                 sYHeldSince = -1f;
-                if (Shots.Start(Type)) { Mode = State.Shot; sFromArm = false; }
+                if (Shots.Start(Type))
+                {
+                    Mode = State.Shot; sFromArm = false;
+                    if (Type == ShotType.FirstPerson)
+                    {
+                        // your own view: the director's clean picture off, its render slow and slow motion kept
+                        var keep = (Look.Letterbox, Look.SlowMotion, Look.RenderSlow);
+                        Look.Leave();
+                        (Look.Letterbox, Look.SlowMotion, Look.RenderSlow) = keep;
+                        Look.KeepSlowMotion();
+                    }
+                }
             }
         }
+
+        // A script shot with "arm auto": armed as soon as it is called (for calling a shot from the pilot's seat, where
+        // holding Y would open TheExpanse's weapon wheel).
+        internal static void ArmNow() { if (Mode == State.Free) Arm(); }
 
         static void Arm()
         {
@@ -217,14 +290,24 @@ namespace CinematicCam
             SuitActions.Restore();
             sArmedLook = (Look.Letterbox, Look.SlowMotion, Look.RenderSlow);
             Look.Leave();
-            Say($"{Type} shot ARMED. You are back in your suit: get set (sit down, take off), then Back + Y rolls it. Back + RS click cancels.");
+            // what to watch for roll on motion: the shot's target, else (a path) the ship
+            // (a first-person shot: you; it rolls when you start walking)
+            sArmWatch = Type == ShotType.FirstPerson ? GameObject.Find("Player")?.transform : Shots.Target ?? (Survey.HaveShip ? Survey.ShipRoot : null);
+            if (sArmWatch == null && Survey.FindShip(null, out _)) sArmWatch = Survey.ShipRoot;
+            sArmWatchAt = sArmWatch != null ? sArmWatch.position : Vector3.zero;
+            bool auto = Plugin.RollOnMotion.Value && sArmWatch != null;
+            Say($"{Type} shot ARMED. You are back in your suit: get set (sit down, line up in your own view), then " +
+                (auto ? $"it rolls by itself as soon as '{sArmWatch!.name}' moves (or Back + Y)." : "Back + Y rolls it.") + " Back + RS click cancels.");
         }
+
+        static Transform? sArmWatch;
+        static Vector3 sArmWatchAt;
 
         static void Roll()
         {
             Mode = State.Shot;
             Shots.Restart();
-            Look.Enter();
+            if (Type != ShotType.FirstPerson) Look.Enter();
             (Look.Letterbox, Look.SlowMotion, Look.RenderSlow) = sArmedLook;     // as they were when the shot was armed
             Look.KeepSlowMotion();
             Say($"rolling the armed {Type} shot. Back + Y stops it.");
@@ -253,10 +336,15 @@ namespace CinematicCam
         static void Combos()
         {
             if (Pad.Pressed(InputControlType.Action4) && Mode == State.Shot) { StopShot(); return; }
+            if (Pad.Pressed(InputControlType.Action4) && Mode == State.Free) { Survey.Write(); return; }
             if (Pad.Pressed(InputControlType.Action1)) Look.ToggleLetterbox();
             if (Pad.Pressed(InputControlType.Action2)) Look.ToggleSlowMotion();
             if (Pad.Pressed(InputControlType.Action3)) { Look.OverlayOn = !Look.OverlayOn; Say($"overlay {(Look.OverlayOn ? "on" : "off")}."); }
             if (Pad.Pressed(InputControlType.LeftStickButton)) Look.ToggleRenderSlow();
+            if (Pad.Pressed(InputControlType.RightBumper)) Look.ToggleBody();
+            if (Pad.Pressed(InputControlType.LeftBumper) && Mode == State.Free) Presets.Next();
+            if (Pad.Pressed(InputControlType.LeftTrigger)) Handheld.ToggleShake();
+            if (Pad.Pressed(InputControlType.RightTrigger)) Handheld.SnapIn();
             if (Mode != State.Free) return;
             if (Pad.Pressed(InputControlType.DPadLeft)) Slots.Select(-1);
             if (Pad.Pressed(InputControlType.DPadRight)) Slots.Select(1);
@@ -270,7 +358,9 @@ namespace CinematicCam
             Shots.Stop();
             if (Mode != State.Shot) return;
             if (sFromArm) { sFromArm = false; Say(why ?? "shot stopped."); Exit("armed shot finished"); return; }
+            bool wasFirstPerson = Type == ShotType.FirstPerson;
             Mode = State.Free;
+            if (wasFirstPerson) Look.Enter();      // back to the director's clean picture
             FromRotation(Rotation);
             sVelocity = Vector3.zero; sTurnRate = Vector3.zero;
             Say(why ?? "shot stopped.");
