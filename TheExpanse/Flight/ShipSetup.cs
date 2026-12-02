@@ -13,7 +13,8 @@ namespace TheExpanse
     //       SetupRcsKey (Alt+1): every placed charge becomes an RCS block, flat on the surface it is stuck to.
     //   Drive: place a demo charge on the face the exhaust leaves from, SetupDriveKey (Alt+2): the plume burns from
     //       there, along the face's outward normal, as wide as the face.
-    //   Seat: stand where the pilot sits, facing the way they face, SetupSeatKey (Alt+3): a flight seat there.
+    //   Seat: stand where the pilot sits, SetupSeatKey (Alt+3): a flight seat there. Only the position is taken: a seat
+    //       always faces straight ahead along the ship (ShipAxes), whichever way you look.
     //   SetupRemoveKey (Alt+Backspace): removes the RCS block or seat nearest to where you aim (within 3 m).
     // The charges used are removed.
     //
@@ -264,13 +265,14 @@ namespace TheExpanse
             if (sModel.Length > 0)
                 foreach (var e in File.ships)
                     if (string.Equals(e.model, sModel, StringComparison.OrdinalIgnoreCase)) { sEntry = e; sMatchHow += $"matched '{e.model}' by model; "; break; }
-            if (sEntry == null)
+            // by the reference part only when the model is not known (some resumed saves): stock classes share parts, and a
+            // Javelin took the Mackerel's entry over this way, renamed it and saved its own drives over the Mackerel's
+            if (sEntry == null && sModel.Length == 0)
                 foreach (var e in File.ships)
                     if (!string.IsNullOrEmpty(e.reference) && PartsByName().TryGetValue(e.reference, out var l) && l.Count == 1)
                     {
                         sEntry = e;
-                        sMatchHow += $"matched '{e.model}' by its reference part{(sModel.Length > 0 && e.model != sModel ? $", renamed to '{sModel}' (saved with the next change)" : "")}; ";
-                        if (sModel.Length > 0) e.model = sModel;
+                        sMatchHow += $"matched '{e.model}' by its reference part; ";
                         break;
                     }
             if (sEntry == null) { sMatchHow += "no entry for this ship."; return; }
@@ -308,7 +310,14 @@ namespace TheExpanse
         // the entry to write to in setup mode (made, with a reference part, if the ship has none)
         static ShipEntry? Entry(bool create)
         {
-            if (sEntry != null || !create) return sEntry;
+            if (!create) return sEntry;
+            if (sEntry != null)
+            {
+                if (Ready) return sEntry;
+                // another variant of the class, without the part the saved positions are measured from
+                Plugin.Log.LogWarning($"[Setup] '{sEntry.model}' is in ships.json, but its reference part '{sEntry.reference}' is not on this ship (another variant of the class?): nothing can be fitted here.");
+                return null;
+            }
             var reference = PickReference();
             if (reference == null) { Plugin.Log.LogWarning("[Setup] no part with a unique name in the ship's main structure: cannot save fittings for it."); return null; }
             sEntry = new ShipEntry { model = sModel.Length > 0 ? sModel : reference.name, reference = reference.name };
@@ -380,14 +389,7 @@ namespace TheExpanse
                 mount.SetPositionAndRotation(bell, Quaternion.LookRotation(exhaust, sTruck.up));
                 sDrives.Add((mount, bellWidth));
             }
-            foreach (var seat in entry.seats)
-            {
-                var t = new GameObject("TheExpanse_Seat").transform;
-                t.SetParent(sMarkers, false);
-                t.SetPositionAndRotation(ToWorld(seat.position), Quaternion.LookRotation(ToWorldDir(seat.forward), ToWorldDir(seat.up)));
-                sSeats.Add(t);
-                sSeatMarks.Add(SeatMark(t));
-            }
+            // the drives first: the seats face the way the drives push
             foreach (var drive in entry.drives)
             {
                 var mount = new GameObject("TheExpanse_DriveMount").transform;
@@ -395,6 +397,21 @@ namespace TheExpanse
                 var dir = ToWorldDir(drive.direction).normalized;
                 mount.SetPositionAndRotation(ToWorld(drive.position), Quaternion.LookRotation(dir, Mathf.Abs(Vector3.Dot(dir, Vector3.up)) > 0.9f ? Vector3.forward : Vector3.up));
                 sDrives.Add((mount, drive.diameter));
+            }
+            // a seat is a position only: it always faces straight ahead along the ship, level with it (the directions in
+            // the file are not read: a seat made while looking down used to tilt the whole flight)
+            if (entry.seats.Count > 0)
+            {
+                ShipAxes(out var ahead, out var top, out var how);
+                foreach (var seat in entry.seats)
+                {
+                    var t = new GameObject("TheExpanse_Seat").transform;
+                    t.SetParent(sMarkers, false);
+                    t.SetPositionAndRotation(ToWorld(seat.position), Quaternion.LookRotation(ahead, top));
+                    sSeats.Add(t);
+                    sSeatMarks.Add(SeatMark(t));
+                }
+                Plugin.Log.LogInfo($"[Setup] seats face ahead {ahead}, up {top} (from {how}).");
             }
             float size = entry.rcsSize > 0f ? entry.rcsSize : RcsDefaultSize();
             foreach (var rcs in entry.rcs)
@@ -405,6 +422,26 @@ namespace TheExpanse
                 PdcTurrets.Add(sMarkers, ToWorld(pdc.position), ToWorldDir(pdc.up).normalized, ToWorldDir(pdc.forward).normalized, pdcSize);
             Plugin.Log.LogInfo($"[Setup] '{sModel}': {entry.seats.Count} seat(s), {(entry.drives.Count > 0 ? DrivesText(entry) : "drive found by its parts")}, " +
                                $"{entry.rcs.Count} RCS block(s) of {size:0.00} m, {entry.pdcs.Count} PDC turret(s) of {pdcSize:0.00} m.");
+        }
+
+        // The ship's own ahead and up, for its seats: against the exhaust (the drives set up, else the ship's own engine
+        // bell or nozzle); with no drive, the flight's frame if it is being flown, else the way ships lie in the bay (nose
+        // to the Hab, +z). Up is the flight's while it is being flown, else the bay's. Call with the drives built.
+        static void ShipAxes(out Vector3 ahead, out Vector3 top, out string how)
+        {
+            var frame = FlightModel.UnderWay ? FlightModel.Frame : null;
+            if (sTruck != null) { ahead = TowTruck.Forward; top = sTruck.up; how = "the truck"; }
+            else
+            {
+                top = frame != null ? frame.up : Vector3.up;
+                if (DrivePlume.TryDriveAxis(out var exhaust)) { ahead = -exhaust; how = sDrives.Count > 0 ? "the drives set up" : "the ship's own drive"; }
+                else if (frame != null) { ahead = frame.forward; how = "the flight's frame, no drive found"; }
+                else { ahead = Vector3.forward; how = "the bay, no drive found"; }
+            }
+            ahead = ahead.normalized;
+            top = Vector3.ProjectOnPlane(top, ahead);
+            if (top.sqrMagnitude < 1e-4f) top = Vector3.ProjectOnPlane(Mathf.Abs(ahead.y) < 0.9f ? Vector3.up : Vector3.forward, ahead);
+            top = top.normalized;
         }
 
         static float sShipLength;
@@ -640,7 +677,13 @@ namespace TheExpanse
         {
             var drives = new List<DriveEntry>();
             int index = 0;
-            foreach (var placed in Marks())
+            var marks = Marks();
+            if (marks.Length == 0) { Plugin.Log.LogInfo("[Setup] place a demo charge on each drive's face first."); return; }
+            // the entry first: the positions are in the frame of its reference part (on a ship with nothing saved yet there
+            // was none, and Alt+2 before Alt+3 only gave errors)
+            var entry = Entry(true);
+            if (entry == null) return;
+            foreach (var placed in marks)
             {
                 if (!ChargeSurface(placed, out var point, out var hitNormal, out var collider) || collider == null)
                 {
@@ -655,9 +698,7 @@ namespace TheExpanse
                 drives.Add(new DriveEntry { set = true, position = ToShip(point), direction = ToShipDir(normal), diameter = diameter });
                 Plugin.Log.LogInfo($"[Setup] drive {drives.Count} set on '{collider.name}': {diameter:0.0} m across, exhaust along {normal}.");
             }
-            if (drives.Count == 0) { Plugin.Log.LogInfo("[Setup] place a demo charge on each drive's face first."); return; }
-            var entry = Entry(true);
-            if (entry == null) return;
+            if (drives.Count == 0) { Plugin.Log.LogInfo("[Setup] no drive made: none of the charges is on a surface."); return; }
             entry.drives = drives;
             foreach (var c in sCharges.ToArray()) if (c.Go != null) RemoveCharge(c.Go);
             sCharges.Clear();
@@ -735,12 +776,12 @@ namespace TheExpanse
             if (body == null) return;
             var entry = Entry(true);
             if (entry == null) return;
-            var forward = body.rotation * Vector3.forward;
-            var up = body.rotation * Vector3.up;
-            entry.seats.Add(new SeatEntry { position = ToShip(body.position), forward = ToShipDir(forward), up = ToShipDir(up) });
+            // where you stand only, never the way you look (the directions are written for the file's readers)
+            ShipAxes(out var ahead, out var top, out _);
+            entry.seats.Add(new SeatEntry { position = ToShip(body.position), forward = ToShipDir(ahead), up = ToShipDir(top) });
             Save();
             Apply();
-            Plugin.Log.LogInfo($"[Setup] seat added where you are ({entry.seats.Count} in all).");
+            Plugin.Log.LogInfo($"[Setup] seat added where you are, facing straight ahead ({entry.seats.Count} in all).");
         }
 
         // ---- setup keys: the suit's tool keys off while Alt is held --------------------------------------------------------

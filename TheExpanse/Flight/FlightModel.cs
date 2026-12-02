@@ -153,6 +153,21 @@ namespace TheExpanse
         internal static Vector3 PointVelocity(Vector3 point) => sParked ? Vector3.zero : MovingPointVelocity(point);
         static Vector3 MovingPointVelocity(Vector3 point) => sVelocity + Vector3.Cross(sSpin, point - sPivot);
 
+        // Before sitting down in a set-up seat: the flight's forward was taken at the first sitting and kept until the level
+        // changed, so drives set up after it pushed along the old direction. With the ship at rest, parked where the flight
+        // has it, and its set-up drives pointing elsewhere (over 2 degrees), it is let go: this sitting starts a new flight.
+        internal static void DropStaleAxis()
+        {
+            if (!sMoving || sFlying || !sParked || TowTruck.Present || ShipSetup.Drives.Count == 0) return;
+            if (Throttle > 0f || Speed > 0.01f || sSpin.magnitude > 1e-4f) return;
+            if (sParkPivot != sPivot || sParkRotation != ShipRotation) return;
+            if (!DrivePlume.TryDriveAxis(out var exhaust)) return;
+            float off = Vector3.Angle(-exhaust, Forward);
+            if (off <= 2f) return;
+            Plugin.Log.LogInfo($"[Flight] the drives point {off:0} degrees off the flight's forward {Forward}: the flight starts over along {-exhaust}.");
+            Release();
+        }
+
         // At the controls. If the ship is still drifting from the last time, it carries on from there.
         internal static void Begin(Transform chair)
         {

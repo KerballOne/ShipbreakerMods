@@ -197,6 +197,8 @@ namespace TheExpanse
             KeepActionsOff();
             // put the tool away the way the game does for its own scenes; it comes back on standing up
             Main.EventSystem.Post(ForceEquipEvent.GetEvent(ForceEquipEvent.EquipState.Unequip));
+            // a ship at rest whose drives were set up since the last sitting: its flight starts over along them
+            if (chair.name == SetupSeatName) FlightModel.DropStaleAxis();
             // where the player stood, in the ship's frame as it is now: sitting may move the ship (a parked ship catches up
             // to where the flight has it), and the player stood up 1.2 km from it after that
             var frameBefore = FlightModel.Frame;

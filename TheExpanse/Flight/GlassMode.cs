@@ -13,8 +13,14 @@ namespace TheExpanse
         static bool? sOn;
         internal static bool On => sOn ?? false;
 
+        // The game's "off" sets every HUD group to full and puts the helmet on, whatever faded them before (it is also
+        // posted when options are applied): the flight views hide the suit's HUD and helmet again after it.
+        static bool sHudReset;
+        internal static bool TakeHudReset() { bool was = sHudReset; sHudReset = false; return was; }
+
         internal static void OnChanged(GlassModeChangedEvent ev)
         {
+            sHudReset = !ev.ActivateGlassMode;
             if (sOn == ev.ActivateGlassMode) return;
             sOn = ev.ActivateGlassMode;
             Plugin.Log.LogInfo($"[Flight] Glass Mode {(On ? "on: TheExpanse's HUD hidden" : "off: TheExpanse's HUD back")}.");

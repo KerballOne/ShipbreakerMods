@@ -95,6 +95,7 @@ namespace TheExpanse
         internal static ConfigEntry<bool> ReactorMeltdown = null!;
         internal static ConfigEntry<KeyboardShortcut> ReactorRightKey = null!;
         internal static ConfigEntry<KeyboardShortcut> ReactorWrongKey = null!;
+        internal static ConfigEntry<bool> TowingKeepInBay = null!;
         internal static ConfigEntry<bool> DrivePlume = null!;
         internal static ConfigEntry<string> PlumeAt = null!;
         internal static ConfigEntry<float> PlumeLength = null!;
@@ -490,7 +491,7 @@ namespace TheExpanse
             SetupDriveKey = Config.Bind("Flight", "SetupDriveKey", new KeyboardShortcut(UnityEngine.KeyCode.Alpha2, UnityEngine.KeyCode.LeftAlt),
                 "Setup mode: the placed demo charge marks the drive's face (where the plume leaves, and how wide).");
             SetupSeatKey = Config.Bind("Flight", "SetupSeatKey", new KeyboardShortcut(UnityEngine.KeyCode.Alpha3, UnityEngine.KeyCode.LeftAlt),
-                "Setup mode: a flight seat where you stand, facing the way you face.");
+                "Setup mode: a flight seat where you stand. It always faces straight ahead along the ship, whichever way you look.");
             SetupPdcKey = Config.Bind("Flight", "SetupPdcKey", new KeyboardShortcut(UnityEngine.KeyCode.Alpha4, UnityEngine.KeyCode.LeftAlt),
                 "Setup mode: every placed demo charge becomes a PDC turret (ships without PDCs of their own; 10,000 rounds shared, power needed).");
             SetupRemoveKey = Config.Bind("Flight", "SetupRemoveKey", new KeyboardShortcut(UnityEngine.KeyCode.Backspace, UnityEngine.KeyCode.LeftAlt),
@@ -681,6 +682,9 @@ namespace TheExpanse
                 "How far out from the bay the ship to tow spawns, in km, in a random direction (any point on that sphere round the bay). 0 = worked out: past the " +
                 "village (its stations, ships and the Polaris) by the enemy turrets' tracking range and a margin, so nothing fires at it, " +
                 "and at least 3 km. You fly the truck out through the village and tow it back.");
+            TowingKeepInBay = Config.Bind("Towing", "KeepShipInBay", false,
+                "With Towing on, the ship spawns in the bay as without it, and the truck still waits above the Master Jack. For testing and filming " +
+                "the truck without flying out to the ship. Read as the ship spawns; ShipDistanceKm is not used then. A ship from a save stays where it was saved.");
             TowingTruckGap = Config.Bind("Towing", "TruckGapMeters", 6f,
                 "Room between the Master Jack and the truck's tail, in meters.");
             TowingTruckAbove = Config.Bind("Towing", "TruckAboveJackMeters", 15f,

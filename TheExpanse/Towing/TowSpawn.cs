@@ -109,6 +109,16 @@ namespace TheExpanse
                 Plugin.Log.LogWarning("[Towing] no Master Jack in the bay: the ship spawns where the game puts it, no truck.");
                 return;
             }
+            // [Towing] KeepShipInBay: the ship stays where the game (or BiggerBays) puts it; the truck waits in its own place
+            if (Plugin.TowingKeepInBay.Value)
+            {
+                PlannedBox = box;
+                Active = true;
+                ShipName = shipPreview.ShipName ?? "";
+                if (Career) CareerTows.Add(ShipName);
+                Plugin.Log.LogInfo($"[Towing] '{ShipName}' stays in the bay (KeepShipInBay): its middle at {box.center}, {box.size.x:0} x {box.size.y:0} x {box.size.z:0} m; the truck comes with it.");
+                return;
+            }
             // out in open space, in a random direction from the bay, past the village and out of the enemy turrets' reach
             var bay = SceneLookup.Root(BackgroundConstants.BayRootObjectName);
             var bayAt = bay != null ? bay.position : Vector3.zero;

@@ -83,6 +83,8 @@ namespace TheExpanse
         // and whether you are in the safe zone round the bay.
         internal static int Tracked { get; private set; }
         internal static int Firing { get; private set; }
+        // enemy rounds that landed on your ship, this session (CinematicCam's "arm hit" reads it, by reflection)
+        internal static int ShipHits { get; private set; }
         internal static bool SafeNow { get; private set; }
         static bool IsFiring(Enemy e) => Time.time - e.FiredAt < 0.3f;
 
@@ -698,6 +700,7 @@ namespace TheExpanse
             if (sSuit != null && hit.collider == sSuit) { HitPlayer(r); return; }
             var part = hit.collider.GetComponentInParent<StructurePart>();
             if (part == null || !FlightModel.IsShipPart(part)) return;
+            ShipHits++;
             NoteHit(part);
             try { ReactorFire.HeatPart(part, Mathf.Max(0f, Plugin.EnemyDamagePerRound.Value)); }
             catch (System.Exception ex) { Plugin.Log.LogWarning("[Enemies] hit damage failed: " + ex.Message); }

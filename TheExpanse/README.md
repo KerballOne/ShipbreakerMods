@@ -159,7 +159,7 @@ A red line on the HUD says what is out. So fly first and salvage after: shutting
 
 - **Alt+1**: an RCS thruster block at each charge (jets fire with the side thrusters and turning).
 - **Alt+2**: a drive plume at each charge, sized to the face it sits on (replaces the drives set before).
-- **Alt+3**: a seat where you stand, facing where you look. With no seat set, the command chairs are used.
+- **Alt+3**: a seat where you stand. Only the position counts: a seat always faces straight ahead along the ship, whichever way you look. With no seat set, the command chairs are used.
 - **Alt+4**: a PDC turret at each charge, for ships without PDCs of their own: the octagonal stock-style base turns, the six-barrel gun raises out of its slot, 10,000 rounds shared, power needed. Size `pdcSize` in `ships.json`.
 - **Alt+Backspace**: remove the block, drive, PDC turret or seat you aim at (in front of you, within 3 m of where you aim). In setup mode every seat shows as an orange marker, and the one Alt+Backspace would take now is lit brighter.
 
@@ -263,6 +263,7 @@ Saving the file while the game is running applies the change within a second.
 - **Towing** (false): the FreePlay Towing checkbox. **ToggleKey** (T), **ToggleControllerButton** (DPadUp) flip it on the ship selection screen.
 - **CareerTowing** (false): the job board's Towing checkbox (Open Shift, truck repaired). **CareerToggleControllerButton** (Action3, X) flips it; ToggleKey too.
 - **ShipDistanceKm** (0): how far out the ship spawns; 0 works it out (past the village and the turrets' reach, plus up to 3.2 km at random).
+- **KeepShipInBay** (false): the ship spawns in the bay instead, and the truck still waits above the Master Jack (for testing the truck).
 - **TruckAboveJackMeters** (15): how high above the Master Jack the truck waits.
 - **CutterRange** (80), **GrappleRange** (150), **GrappleLimitTonnes** (200), **TruckTonnes** (200), **GrappleDamping** (1.5): the truck's tools, weight and how fast a towed load settles.
 - **SectionMinTonnes** (5): the smallest piece of the ship that gets its own marker.

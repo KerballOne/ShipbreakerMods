@@ -191,8 +191,15 @@ namespace TheExpanse
         // Every frame, after the ship has moved (LateUpdate).
         internal static void Frame()
         {
+            bool hudReset = GlassMode.TakeHudReset();
             if (!sActive || sView == View.Seat) return;
             if (sFrame == null) { End(); return; }
+            if (hudReset)
+            {
+                if (sHelmetOff) Main.EventSystem.Post(ToggleHelmetEvent.Off());
+                if (sHudOff) Main.EventSystem.Post(SetHUDAlphaEvent.GetEvent(0f, 0.02f, SetHUDAlphaEvent.FadeType.All));
+                Plugin.Log.LogInfo($"[Flight] Glass Mode off brought the suit's HUD and helmet back; hidden again (view {ViewName}, HUD {(sHudOff ? "off" : "on")}, helmet {(sHelmetOff ? "off" : "on")}).");
+            }
             Steer();
             Place();
         }
