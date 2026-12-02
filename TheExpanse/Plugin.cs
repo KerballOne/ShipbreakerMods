@@ -896,6 +896,7 @@ namespace TheExpanse
                 TheExpanse.SpaceLimits.Install(new Harmony(PluginInfo.PLUGIN_GUID + ".space"));
                 Main.EventSystem.AddHandler<GameStateChangedEvent>(TheExpanse.SpaceLimits.OnGameStateChanged);
                 Main.EventSystem.AddHandler<GameStateChangedEvent>(TheExpanse.NoDragAboard.OnGameStateChanged);
+                Main.EventSystem.AddHandler<GlassModeChangedEvent>(TheExpanse.GlassMode.OnChanged);
             }
             catch (Exception ex) { Log.LogError("[Space] " + ex); }
         }

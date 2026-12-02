@@ -168,7 +168,18 @@ namespace TheExpanse
                 effect.SendEvent("Start");
                 effect.SendEvent("OnPlay");
             }
-            foreach (var system in shown.GetComponentsInChildren<ParticleSystem>(true)) system.Play(true);
+            foreach (var system in shown.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                // the core's particles move with the ship: left in world space, a ship under thrust leaves them
+                // behind and they stream out of the stern through the drive plume
+                var main = system.main;
+                if (main.simulationSpace == ParticleSystemSimulationSpace.World)
+                {
+                    main.simulationSpace = ParticleSystemSimulationSpace.Local;
+                    Plugin.Log.LogInfo($"[Reactor] '{system.name}' particles now move with the ship (were left behind in world space).");
+                }
+                system.Play(true);
+            }
         }
 
         // Once the effect has drawn (and only while it is showing): measure it, log it, and center it in its pivot.

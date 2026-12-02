@@ -40,7 +40,7 @@ namespace TheExpanse
         internal static void Frame()
         {
             var player = FlightSeat.Seated ? null : FlightSeat.PlayerBody;
-            bool show = Plugin.Enabled.Value && player != null && FlightModel.UnderWay && FlightModel.Aboard(player.position);
+            bool show = Plugin.Enabled.Value && player != null && FlightModel.UnderWay && FlightModel.Aboard(player.position) && !GlassMode.On;
             if (!show)
             {
                 if (sText != null && sText.gameObject.activeSelf) sText.gameObject.SetActive(false);

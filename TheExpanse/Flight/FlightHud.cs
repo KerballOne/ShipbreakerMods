@@ -258,7 +258,7 @@ namespace TheExpanse
             string setup = ShipSetup.Status;
             // paused (the pause menu) or in a cutscene: nothing of it shown (the reticles and wheel copies are on it too)
             var state = GameSession.CurrentGameState;
-            bool paused = state == GameSession.GameState.Paused || state == GameSession.GameState.NIS;
+            bool paused = state == GameSession.GameState.Paused || state == GameSession.GameState.NIS || GlassMode.On;   // Glass Mode: the game's HUD-off view
             if (paused || (!readout && !prompt && setup.Length == 0 && !toast && !markers))
             {
                 if (sCanvas != null && sCanvas.activeSelf) sCanvas.SetActive(false);
