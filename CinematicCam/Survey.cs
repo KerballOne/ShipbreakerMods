@@ -10,7 +10,7 @@ using BBI.Unity.Game;
 
 namespace CinematicCam
 {
-    // A map of the level for writing the trailer script: where the ship is, how long it is and which way its nose
+    // A map of the level for writing a shot script: where the ship is, how long it is and which way its nose
     // points, and every landmark (each scene root's name, position and size). Written to Shots\survey.txt the first
     // time the director camera turns on in a level (and again with Back + Y in the free camera). One scan, once.
     //
@@ -116,10 +116,7 @@ namespace CinematicCam
             }).OrderBy(v => v).ToList();
             float sternAlong = behind[Mathf.Clamp((int)(0.005f * (behind.Count - 1)), 0, behind.Count - 1)];
             ShipStern = ShipCenter + ShipForward * sternAlong;
-            var plume = GameObject.Find("TheExpanse_DrivePlume");
-            string plumeAt = plume == null ? "no TheExpanse drive plume object" :
-                string.Join(", ", plume.GetComponentsInChildren<Transform>().Where(t => t != plume.transform && t.parent == plume.transform).Select(t => $"{t.name} {t.position}"));
-            Plugin.Log.LogInfo($"[Director] ship's stern at {ShipStern} ({-sternAlong:0} m behind its center {ShipCenter}); drive plume: {plumeAt}.");
+            Plugin.Log.LogInfo($"[Director] ship's stern at {ShipStern} ({-sternAlong:0} m behind its center {ShipCenter}).");
             // the ship's own up (its root turns with it: the whole ship is one rigidbody on its root), so a shot framed
             // on a ship rolled over out in space rolls with it instead of seeing it upside down; world up if that fails
             var ownUp = root != null ? Vector3.ProjectOnPlane(root.up, ShipForward) : Vector3.zero;

@@ -6,12 +6,12 @@ using UnityEngine;
 
 namespace CinematicCam
 {
-    // Nine path slots, each a list of keyframes and a length in seconds, saved as text beside the DLL
+    // Thirty path slots, each a list of keyframes and a length in seconds, saved as text beside the DLL
     // (Shots\slot1.txt ...) whenever they change, so a shot can be replayed in a later session.
     // Keyframes are in world space: the bay does not move, so a path set up around it plays the same every time.
     internal static class Slots
     {
-        internal const int Count = 30;      // one per shot in the trailer's shot list (Presets), and spares
+        internal const int Count = 30;      // a script shot uses the slot with its own number
         internal static int Current { get; private set; } = 1;
         internal static readonly List<Key> Keys = new List<Key>();
         internal static float Seconds { get; private set; } = 12f;
@@ -20,14 +20,14 @@ namespace CinematicCam
         static string FileFor(int slot) => Path.Combine(Folder, $"slot{slot}.txt");
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        // A shot preset's own slot.
+        // A script shot's own slot.
         internal static void Use(int slot)
         {
             Current = Mathf.Clamp(slot, 1, Count);
             Load();
         }
 
-        // Before a preset starts its slot over: the old keyframes go to slotN.bak.txt.
+        // Before a script shot starts its slot over: the old keyframes go to slotN.bak.txt.
         internal static void Backup()
         {
             try
@@ -48,22 +48,22 @@ namespace CinematicCam
         {
             Current = (Current - 1 + step + Count) % Count + 1;
             Load();
-            Director.Say($"slot {Current}: {Keys.Count} keyframes, {Seconds:0} s.");
+            Director.Say($"slot {Current}: {(Keys.Count == 0 ? "empty" : $"{Keys.Count} keyframes, {Seconds:0} s")}.");
         }
 
         internal static void Add(Key key)
         {
             Keys.Add(key);
             Save();
-            Director.Say($"keyframe {Keys.Count} added to slot {Current}.");
+            Director.Say($"keyframe {Keys.Count} added.");
         }
 
         internal static void RemoveLast()
         {
-            if (Keys.Count == 0) { Director.Say($"slot {Current} has no keyframes."); return; }
+            if (Keys.Count == 0) { Director.Say($"slot {Current} has no keyframes.", bad: true); return; }
             Keys.RemoveAt(Keys.Count - 1);
             Save();
-            Director.Say($"last keyframe removed, slot {Current} has {Keys.Count}.");
+            Director.Say($"last keyframe removed, {Keys.Count} left.");
         }
 
         internal static void Clear()
@@ -77,7 +77,7 @@ namespace CinematicCam
         {
             Seconds = Mathf.Clamp(s, 1f, 600f);
             Save();
-            Director.Say($"slot {Current} path length {Seconds:0} s.");
+            Director.Say($"path length {Seconds:0} s.");
         }
 
         internal static void Load()

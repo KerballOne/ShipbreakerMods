@@ -21,6 +21,7 @@ namespace CinematicCam
     //   Back + A  letterbox    Back + B  slow motion    Back + X  overlay    Back + Y  stop a shot
     //   Back + LS click   render slow (game and camera at 1/RenderSlowFactor, for smooth takes on a slow frame rate)
     //   Back + RS click (or F11)   leave
+    // Mouse and keyboard: Desk.cs. PlayKey (F10) is Y in the free camera and Back + Y elsewhere.
     //
     // Shot types:
     //   Path    a smooth spline through the slot's keyframes (position, aim and zoom), over the slot's length
@@ -55,6 +56,7 @@ namespace CinematicCam
         static Vector3 sVelocity;
         internal static Vector3 Velocity => sVelocity;
         static Vector3 sTurnRate;                       // pitch, yaw, roll in degrees per second (smoothed)
+        static Vector2 sMouse;                          // degrees the mouse asked for and the camera has not turned yet
         static float sGameFov = 60f;
         static int sSpeedStep = 1;
         static readonly float[] SpeedSteps = { 0.25f, 1f, 4f, 16f };
@@ -67,11 +69,17 @@ namespace CinematicCam
         internal static string Message = "";
         internal static float MessageUntil;
 
-        internal static void Say(string text)
+        internal static bool MessageBad;                // it could not do what was asked (shown in orange)
+
+        internal static void Say(string text, bool bad = false)
         {
-            Message = text; MessageUntil = Time.unscaledTime + 2.5f;
+            Message = char.ToUpperInvariant(text[0]) + text.Substring(1); MessageUntil = Time.unscaledTime + 3.5f; MessageBad = bad;
             Plugin.Log.LogInfo("[Director] " + text);
         }
+
+        // what was used last, the controller or the mouse and keyboard: the overlay shows its buttons
+        internal static bool PadInUse = true;
+        internal static float Speed => Plugin.MoveSpeed.Value * SpeedSteps[sSpeedStep];
 
         // Something went wrong that changes the take: big and red in the middle of the screen for 8 s (outside shots
         // only, so takes stay clean), and in the log as a warning.
@@ -91,6 +99,7 @@ namespace CinematicCam
         {
             if (!InGameplay) { sInputAfter = Time.unscaledTime + 0.3f; if (Live) Look.KeepSlowMotion(); return; }
 
+            if (Live || Plugin.ToggleKey.Value.IsDown() || Pad.ViewHeld) { if (Pad.InUse) PadInUse = true; else if (Desk.InUse) PadInUse = false; }
             bool toggle = Plugin.ToggleKey.Value.IsDown() || (Pad.ViewHeld && Pad.Pressed(Plugin.ToggleButton.Value));
             if (toggle && Time.unscaledTime >= sInputAfter)
             {
@@ -104,7 +113,7 @@ namespace CinematicCam
             // Armed: you are back in your suit (walk to the chair, sit down); Back + Y rolls the shot.
             if (Mode == State.Armed)
             {
-                if (Pad.ViewHeld && Pad.Pressed(InputControlType.Action4) && Time.unscaledTime >= sInputAfter) { Roll(); return; }
+                if (((Pad.ViewHeld && Pad.Pressed(InputControlType.Action4)) || Desk.PlayDown) && Time.unscaledTime >= sInputAfter) { Roll(); return; }
                 if (sHitsAtArm >= 0)
                 {
                     int hits = ShipHits();
@@ -129,8 +138,11 @@ namespace CinematicCam
             if (Time.unscaledTime < sInputAfter) return;
 
             float dt = CameraDeltaTime;
-            // the shot number (keyboard) is read whatever the controller is doing, so a held Back can't block it
-            if (Mode == State.Free) Presets.Keyboard();
+            if (Mode == State.Shot && Desk.PlayDown) { StopShot(); return; }
+            if (Mode == State.Shot) Desk.ShotKeys();
+            // the keyboard is read whatever the controller is doing, so a held Back can't block it
+            if (Mode == State.Free) { if (!Menu.Open) Calls.Keyboard(); Desk.Keys(); }
+            if (!Live || Mode == State.Armed) return;       // a called shot can arm itself (arm auto)
             if (Pad.ViewHeld)
             {
                 if (sBackHeldSince < 0f) sBackHeldSince = Time.unscaledTime;
@@ -139,6 +151,7 @@ namespace CinematicCam
             }
             sBackHeldSince = -1f; sBackHeldSaid = false;
 
+            if (Mode == State.Free && Menu.Open) { sVelocity = Vector3.zero; sTurnRate = Vector3.zero; sMouse = Vector2.zero; Menu.Tick(); return; }
             if (Mode == State.Free) FreeInput(dt);
             else if (!PadWithGame) ShotInput(dt);
         }
@@ -154,12 +167,15 @@ namespace CinematicCam
             sVelocity = Vector3.zero; sTurnRate = Vector3.zero;
             Mode = State.Free;
             Slots.Load();
-            Presets.KeyboardSaid = false;
+            Calls.Typed = "";
+            Menu.Close();
+            sMouse = Vector2.zero;
             Script.Load();
             Survey.OnEnter();
             Look.Enter();
             SuitActions.KeepOff();
-            Say($"director camera ON - {Type}, slot {Slots.Current} ({Slots.Keys.Count} keyframes, {Slots.Seconds:0} s); look Y {(GameInvertY() != Plugin.InvertLookY.Value ? "inverted" : "normal")} (game Invert Y {GameInvertY()}, InvertLookY {Plugin.InvertLookY.Value}).");
+            Say("director camera on. Your suit stays where it is.");
+            Plugin.Log.LogInfo($"[Director] {Type}, slot {Slots.Current} ({Slots.Keys.Count} keyframes, {Slots.Seconds:0} s); look Y {(GameInvertY() != Plugin.InvertLookY.Value ? "inverted" : "normal")} (game Invert Y {GameInvertY()}, InvertLookY {Plugin.InvertLookY.Value}).");
         }
 
         internal static void Exit(string why)
@@ -177,7 +193,7 @@ namespace CinematicCam
 
         internal static void SetType(ShotType type) => Type = type;
 
-        // Jump the free camera to a pose (a shot preset's planned position), at rest.
+        // Jump the free camera to a pose (a script shot's start), at rest.
         internal static void SetPose(Vector3 position, Quaternion rotation, float fov)
         {
             Position = position;
@@ -206,11 +222,7 @@ namespace CinematicCam
             var wish = new Vector3(Pad.Stick(InputControlType.LeftStickX),
                                    Pad.Value(InputControlType.RightTrigger) - Pad.Value(InputControlType.LeftTrigger),
                                    Pad.Stick(InputControlType.LeftStickY));
-            // keyboard as well: WASD, Space up, Left Ctrl down (the suit's actions are off, so nothing else takes them)
-            wish += new Vector3((Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
-                                (Input.GetKey(KeyCode.Space) ? 1f : 0f) - (Input.GetKey(KeyCode.LeftControl) ? 1f : 0f),
-                                (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
-            wish = Vector3.ClampMagnitude(wish, 1f);
+            wish = Vector3.ClampMagnitude(wish + Desk.Move, 1f);
             sVelocity = Vector3.Lerp(sVelocity, Rotation * wish * speed, Ease(dt));
             Position += sVelocity * dt;
 
@@ -220,53 +232,61 @@ namespace CinematicCam
             float invert = (GameInvertY() != Plugin.InvertLookY.Value) ? -1f : 1f;
             var wishTurn = new Vector3(-Pad.Stick(InputControlType.RightStickY) * invert * look,
                                        Pad.Stick(InputControlType.RightStickX) * look,
-                                       ((Pad.Held(InputControlType.LeftBumper) ? 1f : 0f) - (Pad.Held(InputControlType.RightBumper) ? 1f : 0f)) * 25f);
+                                       Mathf.Clamp((Pad.Held(InputControlType.LeftBumper) ? 1f : 0f) - (Pad.Held(InputControlType.RightBumper) ? 1f : 0f) + Desk.Roll, -1f, 1f) * 25f);
             sTurnRate = Vector3.Lerp(sTurnRate, wishTurn, Ease(dt));
-            sPitch = Mathf.Clamp(sPitch + sTurnRate.x * dt, -89f, 89f);
-            sYaw += sTurnRate.y * dt;
+            // the mouse: what it moved is kept and turned out over the next frames, as smooth as the sticks
+            sMouse += Desk.Look * Mathf.Clamp(Fov / 60f, 0.1f, 2f);
+            var mouse = sMouse * Ease(dt);
+            sMouse -= mouse;
+            sPitch = Mathf.Clamp(sPitch + sTurnRate.x * dt - mouse.y * invert, -89f, 89f);
+            sYaw += sTurnRate.y * dt + mouse.x;
             sRoll += sTurnRate.z * dt;
             Rotation = Quaternion.Euler(sPitch, sYaw, sRoll);
 
             Zoom(dt);
-            if (Pad.Held(InputControlType.DPadRight)) Look.AddExposure(dt);
-            if (Pad.Held(InputControlType.DPadLeft)) Look.AddExposure(-dt);
+            if (Desk.Wheel != 0f) Fov = Mathf.Clamp(Fov * Mathf.Exp(-Desk.Wheel * 0.06f), 4f, 100f);
+            if (Pad.Held(InputControlType.DPadRight) || Desk.Exposure > 0f) Look.AddExposure(dt);
+            if (Pad.Held(InputControlType.DPadLeft) || Desk.Exposure < 0f) Look.AddExposure(-dt);
 
-            if (Pad.Pressed(InputControlType.LeftStickButton))
+            if (Pad.Pressed(InputControlType.LeftStickButton) || Desk.SpeedDown)
             {
                 sSpeedStep = (sSpeedStep + 1) % SpeedSteps.Length;
                 Say($"speed {sSpeedStep + 1}/4: {Plugin.MoveSpeed.Value * SpeedSteps[sSpeedStep]:0.#} m/s.");
             }
-            if (Pad.Pressed(InputControlType.RightStickButton)) { sRoll = 0f; Fov = sGameFov; sTurnRate.z = 0f; Say("horizon level, zoom reset."); }
+            if (Pad.Pressed(InputControlType.RightStickButton) || Desk.LevelDown) { sRoll = 0f; Fov = sGameFov; sTurnRate.z = 0f; Say("horizon level, zoom reset."); }
 
-            if (Pad.Pressed(InputControlType.Action1))
-            {
-                if (Presets.Pending) Presets.Accept();      // a shot from the list: keep this position, jump to the next
-                else Slots.Add(new Key(Position, Rotation, Fov));
-            }
-            if (Pad.Pressed(InputControlType.Action2)) { sBHeldSince = Time.unscaledTime; sBCleared = false; }
-            if (Pad.Held(InputControlType.Action2) && sBHeldSince >= 0f && !sBCleared && Time.unscaledTime - sBHeldSince > 0.8f)
+            if (Pad.Pressed(InputControlType.Action1) || Desk.KeyframeDown) Slots.Add(new Key(Position, Rotation, Fov));
+            if (Pad.Pressed(InputControlType.Action2) || Desk.UndoDown) { sBHeldSince = Time.unscaledTime; sBCleared = false; }
+            if ((Pad.Held(InputControlType.Action2) || Desk.UndoHeld) && sBHeldSince >= 0f && !sBCleared && Time.unscaledTime - sBHeldSince > 0.8f)
             {
                 Slots.Clear(); sBCleared = true;
             }
-            if (Pad.Released(InputControlType.Action2))
+            if (Pad.Released(InputControlType.Action2) || Desk.UndoUp)
             {
                 if (!sBCleared && sBHeldSince >= 0f) Slots.RemoveLast();
                 sBHeldSince = -1f;
             }
 
-            if (Pad.Pressed(InputControlType.Action3))
+            if (Pad.Pressed(InputControlType.Action3) || Desk.TypeDown)
             {
-                Type = (ShotType)(((int)Type + 1) % 4);
-                Say($"shot type: {Type}.");
+                if (Script.Active) Script.Clear();          // choosing by hand again: the called shot's target and extras go
+                Type = Type > ShotType.Tripod ? ShotType.Path : (ShotType)(((int)Type + 1) % 4);
+                Say(Type switch
+                {
+                    ShotType.Path => "Path: a smooth move through your keyframes.",
+                    ShotType.Orbit => "Orbit: circles what you aim at.",
+                    ShotType.Chase => "Chase: rides along with what you aim at.",
+                    _ => "Tripod: stays here and keeps what you aim at in view.",
+                });
             }
-            // Y: tap = play now; hold = arm (the shot is set up here, and you go back to your suit to start it later).
-            if (Pad.Pressed(InputControlType.Action4)) sYHeldSince = Time.unscaledTime;
-            if (sYHeldSince >= 0f && Pad.Held(InputControlType.Action4) && Time.unscaledTime - sYHeldSince >= ArmHold)
+            // Y (PlayKey): tap = play now; hold = arm (the shot is set up here, and you go back to your suit to start it later).
+            if (Pad.Pressed(InputControlType.Action4) || Desk.PlayDown) sYHeldSince = Time.unscaledTime;
+            if (sYHeldSince >= 0f && (Pad.Held(InputControlType.Action4) || Desk.PlayHeld) && Time.unscaledTime - sYHeldSince >= ArmHold)
             {
                 sYHeldSince = -1f;
                 Arm();
             }
-            else if (sYHeldSince >= 0f && Pad.Released(InputControlType.Action4))
+            else if (sYHeldSince >= 0f && (Pad.Released(InputControlType.Action4) || Desk.PlayUp))
             {
                 sYHeldSince = -1f;
                 if (Shots.Start(Type))
@@ -363,10 +383,10 @@ namespace CinematicCam
             if (Pad.Pressed(InputControlType.Action4) && Mode == State.Free) { Survey.Write(); return; }
             if (Pad.Pressed(InputControlType.Action1)) Look.ToggleLetterbox();
             if (Pad.Pressed(InputControlType.Action2)) Look.ToggleSlowMotion();
-            if (Pad.Pressed(InputControlType.Action3)) { Look.OverlayOn = !Look.OverlayOn; Say($"overlay {(Look.OverlayOn ? "on" : "off")}."); }
+            if (Pad.Pressed(InputControlType.Action3)) ToggleOverlay();
             if (Pad.Pressed(InputControlType.LeftStickButton)) Look.ToggleRenderSlow();
             if (Pad.Pressed(InputControlType.RightBumper)) Look.ToggleBody();
-            if (Pad.Pressed(InputControlType.LeftBumper) && Mode == State.Free) Presets.Next();
+            if (Pad.Pressed(InputControlType.LeftBumper) && Mode == State.Free) { Menu.Toggle(); return; }
             if (Pad.Pressed(InputControlType.LeftTrigger)) Handheld.ToggleShake();
             if (Pad.Pressed(InputControlType.RightTrigger)) Handheld.SnapIn();
             if (Mode != State.Free) return;
@@ -374,6 +394,14 @@ namespace CinematicCam
             if (Pad.Pressed(InputControlType.DPadRight)) Slots.Select(1);
             if (Pad.Pressed(InputControlType.DPadUp)) Slots.SetSeconds(Slots.Seconds + 1f);
             if (Pad.Pressed(InputControlType.DPadDown)) Slots.SetSeconds(Slots.Seconds - 1f);
+        }
+
+        // the panel: simple, then with all controls, then hidden
+        internal static void ToggleOverlay()
+        {
+            if (!Look.OverlayOn) { Look.OverlayOn = true; Look.AllControls = false; }
+            else if (!Look.AllControls) Look.AllControls = true;
+            else { Look.OverlayOn = false; Look.AllControls = false; Say($"panel hidden. {(PadInUse ? "Back + X" : "O")} brings it back."); }
         }
 
         // Back to the free camera where the shot left it.

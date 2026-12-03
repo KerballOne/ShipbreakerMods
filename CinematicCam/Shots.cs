@@ -48,7 +48,7 @@ namespace CinematicCam
             }
             if (type == Director.ShotType.Path)
             {
-                if (Slots.Keys.Count < 2) { Director.Say($"slot {Slots.Current} needs at least 2 keyframes (A adds one)."); return false; }
+                if (Slots.Keys.Count < 2) { Director.Say("a path needs at least 2 keyframes: fly somewhere and add one.", bad: true); return false; }
                 Weigh();
                 Director.Say($"playing slot {Slots.Current}: {Slots.Keys.Count} keyframes over {Slots.Seconds:0} s.");
                 return true;
@@ -74,7 +74,7 @@ namespace CinematicCam
             }
             else if (!Aim(out hit, out target))
             {
-                Director.Say("nothing at the center of the screen to track (aim the free camera at it, within 5 km).");
+                Director.Say("nothing under the crosshair to follow (it reaches 5 km).", bad: true);
                 return false;
             }
             sTarget = target;
@@ -119,7 +119,8 @@ namespace CinematicCam
                     sLag = sLagVel = Vector3.zero; sHaveLast = false; sHaveVel = false;
                     break;
             }
-            Director.Say($"{type} on '{target.name}', {Vector3.Distance(Director.Position, pivot):0} m away.");
+            Director.Say($"{type} on something {Vector3.Distance(Director.Position, pivot):0} m away.");
+            Plugin.Log.LogInfo($"[Director] target: {target.name}.");
             return true;
         }
 
@@ -146,7 +147,7 @@ namespace CinematicCam
         internal static void Restart() { sTime = 0f; sDoneSaid = false; Handheld.Restart(); Scan.Restart(); Pickup.Restart(); AimOrbit.Restart(); }
 
         // What is at the middle of the screen: the moving body it belongs to (so the shot follows it) and the point hit.
-        static bool Aim(out Vector3 point, out Transform target)
+        internal static bool Aim(out Vector3 point, out Transform target)
         {
             point = Vector3.zero; target = null!;
             var hits = Physics.RaycastAll(Director.Position, Director.Rotation * Vector3.forward, 5000f, ~0, QueryTriggerInteraction.Ignore);

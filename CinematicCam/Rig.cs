@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace CinematicCam
 {
-    // The rig: a camera move written entirely in the trailer script, so a new move needs no new code. The camera sits
+    // The rig: a camera move written entirely in the shot script, so a new move needs no new code. The camera sits
     // on a sphere around the ship, and every number of it is a curve over the shot's time (final-video seconds), eased
     // through its points (a smooth curve, flat at the first and last point, held after the last):
     //

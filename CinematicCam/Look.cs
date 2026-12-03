@@ -51,7 +51,7 @@ namespace CinematicCam
         static float sGameEv;
         internal static float ExposureOffset { get; private set; }
 
-        internal static bool Letterbox, SlowMotion, RenderSlow, OverlayOn = true;
+        internal static bool Letterbox, SlowMotion, RenderSlow, OverlayOn = true, AllControls;
         static bool sSlowApplied;
         static float sSavedFixedDelta;
 

@@ -15,6 +15,9 @@ namespace CinematicCam
 
         internal static ConfigEntry<KeyboardShortcut> ToggleKey = null!, PeekKey = null!;
         internal static ConfigEntry<bool> RollOnMotion = null!;
+        internal static ConfigEntry<KeyCode> PlayKey = null!;
+        internal static ConfigEntry<float> MouseSpeed = null!;
+        internal static ConfigEntry<string> ScriptFile = null!;
         internal static ConfigEntry<InputControlType> ToggleButton = null!;
 
         internal static ConfigEntry<float> MoveSpeed = null!, LookSpeed = null!, Smoothing = null!;
@@ -39,6 +42,11 @@ namespace CinematicCam
                 "Controller button that, pressed while Back is held, turns the director camera on and off.");
             PeekKey = Config.Bind("Controls", "PeekKey", new KeyboardShortcut(KeyCode.Tab),
                 "Hold to see your own view while a shot keeps running (to check where you are flying). Those frames are in the recording: trim them out.");
+            PlayKey = Config.Bind("Controls", "PlayKey", KeyCode.F10,
+                "Keyboard key that plays a shot in the free camera (hold it to arm the shot instead), starts an armed shot and stops a playing one.");
+            MouseSpeed = Config.Bind("Free Camera", "MouseSpeed", 1.5f, "How far the mouse turns the free camera (slower when zoomed in).");
+            ScriptFile = Config.Bind("Shots", "ScriptFile", "shots.txt",
+                "The shot script read from the Shots folder beside the mod's DLL, each time the director camera turns on.");
             RollOnMotion = Config.Bind("Shots", "RollOnMotion", true,
                 "An armed shot starts by itself as soon as the ship (or what the shot tracks) moves off its spot: arm it, sit down, line up in your own view, and throttle up. Back + Y still rolls it by hand.");
 
@@ -68,7 +76,7 @@ namespace CinematicCam
             HideBody = Config.Bind("Look", "HideBody", true,
                 "Hide your own suit in the director's view (it stays where you left it while the pad flies the camera). Back + RB shows or hides it while filming.");
             Overlay = Config.Bind("Look", "Overlay", true,
-                "Show the director's status text and keyframe dots in free camera (never during a shot). Also toggled with Back + X.");
+                "Show the panel, crosshair and keyframes in the free camera (never during a shot). Back + X or O switches it in game.");
             LetterboxAspect = Config.Bind("Look", "LetterboxAspect", 2.39f,
                 "Aspect ratio of the letterbox bars (Back + A toggles them). They are drawn into the picture, so recordings include them.");
             SlowMotionScale = Config.Bind("Look", "SlowMotionScale", 0.25f,

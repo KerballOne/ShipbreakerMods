@@ -65,6 +65,26 @@ namespace CinematicCam
         internal static bool ViewHeld => Held(InputControlType.View) || Held(InputControlType.Back) ||
                                          Held(InputControlType.Select) || Held(InputControlType.Share);
 
+        static readonly InputControlType[] Sticks = { InputControlType.LeftStickX, InputControlType.LeftStickY, InputControlType.RightStickX, InputControlType.RightStickY,
+                                                      InputControlType.LeftTrigger, InputControlType.RightTrigger };
+        static readonly InputControlType[] Buttons =
+        {
+            InputControlType.Action1, InputControlType.Action2, InputControlType.Action3, InputControlType.Action4, InputControlType.LeftBumper, InputControlType.RightBumper,
+            InputControlType.LeftStickButton, InputControlType.RightStickButton, InputControlType.DPadUp, InputControlType.DPadDown, InputControlType.DPadLeft, InputControlType.DPadRight,
+        };
+
+        // any stick, trigger or button in use now
+        internal static bool InUse
+        {
+            get
+            {
+                if (ViewHeld) return true;
+                foreach (var c in Sticks) if (System.Math.Abs(Value(c)) > 0.25f) return true;
+                foreach (var c in Buttons) if (Held(c)) return true;
+                return false;
+            }
+        }
+
         internal static float Stick(InputControlType c)
         {
             float v = Value(c);

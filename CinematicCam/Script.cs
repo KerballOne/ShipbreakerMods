@@ -7,9 +7,9 @@ using UnityEngine;
 
 namespace CinematicCam
 {
-    // The trailer script (Shots\trailer.txt): shots written out exactly, called by number like the shot list presets
+    // The shot script (Shotsshots.txt, or the file named in [Shots] ScriptFile): shots written out exactly, called by number
     // (keyboard number + Enter, or Back + LB for the next). Read again every time the director camera turns on, so a
-    // changed script needs no restart. A shot in the script takes priority over the preset with the same number.
+    // changed script needs no restart.
     //
     //   shot 10 | Close flyby
     //   type tripod                  path | orbit | chase | tripod | rig (a move written as curves: follow, around,
@@ -85,10 +85,16 @@ namespace CinematicCam
         static Shot? sActive;
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        static string FilePath => Path.Combine(Path.GetDirectoryName(Plugin.Instance.Info.Location)!, "Shots", "trailer.txt");
+        // the script's name, in the Shots folder beside the DLL ([Shots] ScriptFile)
+        internal static string FileName => Path.GetFileName(Plugin.ScriptFile.Value.Trim()) is { Length: > 0 } n ? n : "shots.txt";
+        static string FilePath => Path.Combine(Path.GetDirectoryName(Plugin.Instance.Info.Location)!, "Shots", FileName);
 
         internal static bool Has(int n) => sShots.Any(s => s.Number == n);
         internal static bool Active => sActive != null;
+        internal static string Title => sActive?.Title ?? "";
+        internal static string Cue => sActive?.Cue ?? "";
+        // for the list on screen, in number order
+        internal static List<(int number, string title, string cue)> List => sShots.OrderBy(s => s.Number).Select(s => (s.Number, s.Title, s.Cue)).ToList();
         internal static IEnumerable<int> Numbers => sShots.Select(s => s.Number);
         internal static string Status => sActive == null ? "" :
             $"SCRIPT shot {sActive.Number}: {sActive.Title} ({sActive.Type}{(sActive.Type == Director.ShotType.Path ? $", {sActive.Keys.Count} keys, {sActive.Seconds:0} s" : "")}" +
@@ -103,7 +109,7 @@ namespace CinematicCam
         internal static void Load()
         {
             sShots.Clear();
-            if (!File.Exists(FilePath)) { Plugin.Log.LogInfo("[Director] no trailer script (Shots\\trailer.txt) yet."); return; }
+            if (!File.Exists(FilePath)) { Plugin.Log.LogInfo($"[Director] no shot script ({FileName} in the Shots folder)."); return; }
             Shot? cur = null;
             int line = 0;
             foreach (var raw in File.ReadAllLines(FilePath))
@@ -168,13 +174,13 @@ namespace CinematicCam
                             break;
                         default:
                             if (Rig.IsRigWord(word)) { cur!.RigLines.Add((word, rest)); break; }
-                            Plugin.Log.LogWarning($"[Director] trailer.txt line {line}: '{word}' is not a script word."); cur?.Problems.Add($"line {line}: '{word}' is not a script word"); break;
+                            Plugin.Log.LogWarning($"[Director] {FileName} line {line}: '{word}' is not a script word."); cur?.Problems.Add($"line {line}: '{word}' is not a script word"); break;
                     }
                 }
-                catch (Exception e) { Plugin.Log.LogWarning($"[Director] trailer.txt line {line} skipped: {e.Message}"); cur?.Problems.Add($"line {line} skipped: {e.Message}"); }
+                catch (Exception e) { Plugin.Log.LogWarning($"[Director] {FileName} line {line} skipped: {e.Message}"); cur?.Problems.Add($"line {line} skipped: {e.Message}"); }
             }
             sShots.RemoveAll(s => s.Keys.Count == 0 && s.Type != Director.ShotType.FirstPerson && s.Type != Director.ShotType.Rig);   // (first-person and rig shots need no key)
-            Plugin.Log.LogInfo($"[Director] trailer script: {sShots.Count} shot(s): {string.Join(", ", sShots.Select(s => s.Number))}.");
+            Plugin.Log.LogInfo($"[Director] shot script {FileName}: {sShots.Count} shot(s): {string.Join(", ", sShots.Select(s => s.Number))}.");
         }
 
         static Vector3 V(string s)
@@ -187,8 +193,7 @@ namespace CinematicCam
         {
             var shot = sShots.FirstOrDefault(s => s.Number == number);
             if (shot == null) return;
-            Presets.Clear();
-            Presets.LastCalled = number;
+            Calls.Last = number;
             sActive = shot;
 
             // the ship's frame, if the shot uses it: around what the camera is aimed at, else the ship in the bay
@@ -238,7 +243,7 @@ namespace CinematicCam
                 model = fit;
                 right = fit.R * Vector3.right; up = fit.R * Vector3.up; fwd = fit.R * Vector3.forward;
                 Plugin.Log.LogInfo($"[Director] script shot {number}: frame model: {report}; its up {up} ({Vector3.Angle(up, Survey.ShipForward):0} deg from the nose), " +
-                                   $"its origin at {fit.T}; deck 0 eye height (0, 33.7, 0) at {ModelFrame.Apply(fit, new Vector3(0f, 33.7f, 0f))}.");
+                                   $"its origin at {fit.T}.");
                 if (fit.Worst > 0.5f) Director.Warn($"script shot {number}: the ship builder's frame fits only to {fit.Worst:0.0} m (the log has the anchors).");
             }
             Vector3 W(Vector3 v) => model.HasValue ? ModelFrame.Apply(model.Value, v) : shot.Ship ? origin + right * v.x + up * v.y + fwd * v.z : v;
@@ -355,7 +360,7 @@ namespace CinematicCam
                 Shots.ForcedDrift = shot.Ship ? right * d.x + up * d.y + fwd * d.z : d;
             }
             Director.Say($"script shot {shot.Number}: {shot.Title}. {shot.Cue}");
-            if (shot.Problems.Count > 0) Director.Warn($"script shot {shot.Number}: " + string.Join("; ", shot.Problems) + " (trailer.txt)");
+            if (shot.Problems.Count > 0) Director.Warn($"script shot {shot.Number}: " + string.Join("; ", shot.Problems) + " (" + FileName + ")");
             if (shot.AutoArm) Director.ArmNow(shot.ArmOnHit);      // arm auto: armed at once (rolls when the ship moves; arm hit: when it is hit)
         }
     }

@@ -1,0 +1,172 @@
+# CinematicCam shot list. In the free camera: Back + LB or J opens it; pick a shot and follow what it says.
+#
+# The shots fit any ship: "length" is the ship's length. They use the ship you aim at when you pick one, otherwise the
+# one in the bay. Change them or add your own: the file is read again every time the director camera turns on.
+# Every word is explained in the mod's README and at the top of Script.cs and Rig.cs on GitHub.
+
+# ---- the ship standing still -------------------------------------------------------------------------------------
+
+shot 1 | Wide reveal
+type rig
+follow world
+around = lerp(-12, -4, smooth(t / 15))
+height = lerp(45, 14, smooth(t / 15))
+distance = length * lerp(6, 1.2, smooth(t / 15))
+fov = lerp(30, 60, smooth(t / 15))
+cue Leave the ship where it is and play it. Best from outside the bay's mouth; 15 seconds
+
+shot 2 | Along the hull
+type rig
+follow ship
+at = length * 0.3; length * 0.2; length * lerp(-0.4, 0.35, smooth(t / 16))
+aim = length * 0.08; length * 0.08; length * lerp(-0.3, 0.45, smooth(t / 16))
+fov 42
+cue Leave the ship where it is and play it. 16 seconds
+
+shot 3 | Around the ship
+type rig
+follow position
+around = 40 + t * 6
+height 15
+distance = length * 1.3
+fov 50
+cue Play it with the ship parked, or under way burning in a straight line
+
+shot 4 | Scanner sweep
+type rig
+follow ship
+at = length * -0.4; length * 0.12; length * lerp(-0.45, 0.45, smooth(t / 18))
+aim = 0; 0; length * lerp(-0.25, 0.4, smooth(t / 18))
+fov 45
+scan 0 structure | 6 object | 12 systems
+cue Turn your suit's scanner on first, then play it. 18 seconds, the scanner mode changes by itself
+
+shot 5 | Final pull-back
+type rig
+follow world
+around = lerp(4, 12, smooth(t / 15))
+height = lerp(14, 45, smooth(t / 15))
+distance = length * lerp(1.2, 6, smooth(t / 15))
+fov = lerp(60, 30, smooth(t / 15))
+cue Leave the ship where it is and play it. 15 seconds
+
+# ---- the ship flying (with a mod that flies ships, such as TheExpanse) ---------------------------------------------
+# These arm themselves: you are back in your suit, and the shot starts as soon as the ship moves.
+
+shot 10 | Engines light up
+arm auto
+type rig
+follow ship
+at = length * 0.5; length * -0.3; length * -0.45
+aim = 0; 0; length * -0.5
+fov 45
+shake 0.6
+cue Take the controls with the ship stopped in open space, then go to full throttle
+
+shot 11 | Leaving the bay
+arm auto
+type tripod
+frame world
+target ship
+cue Take the controls in the bay and fly out slowly, over the Master Jack
+key -45 40 150 | -6 25 110 | 50
+
+shot 12 | Flyby
+arm auto
+type tripod
+frame world
+target ship
+zoom follow
+cue Take the controls in the bay and fly out past the camera, over the Master Jack
+key 60 70 260 | -6 32 140 | 45
+
+shot 13 | Long lens, snap zoom
+arm auto
+type tripod
+frame world
+target ship
+zoom follow
+shake 1
+snap 7 6 0.22
+cue Take the controls in the bay and climb out over the Master Jack. The lens snaps in after 7 seconds
+key -450 120 520 | -6 35 170 | 14
+
+shot 14 | Under drive
+arm auto
+type rig
+follow ship
+around = 165 - 125 * smooth(t / 16)
+height 8
+distance = length * 1.7
+aim = 0; 0; length * -0.2
+fov 45
+hide cards
+cue Take the controls in open space, then full throttle straight ahead for 16 seconds
+
+shot 15 | Flip and burn
+arm auto
+type rig
+follow position
+around 0 132 | 9 95 | 22 20
+height 0 -15 | 22 10
+distance = length * lerp(1.2, 1, smooth(t / 22))
+fov 0 45 | 22 40
+momentum 0.35
+shake 0.3
+cue While coasting, take the controls and start a flip and burn. 22 seconds
+
+# ---- your own view ------------------------------------------------------------------------------------------------
+
+shot 18 | Your own view
+arm auto
+type firstperson
+cue The game's own view with your HUD, for use with render slow. It starts when you move
+
+# ---- only with TheExpanse ------------------------------------------------------------------------------------------
+
+shot 20 | Under fire (TheExpanse)
+arm hit
+type rig
+follow ship
+at = length * -0.05; length * 0.28; length * -0.75
+aim = 0; length * 0.05; length
+fov 55
+hide cards
+cue Fly into enemy fire. It starts at the first hit on your ship
+
+shot 21 | Ride the torpedo (TheExpanse)
+arm auto
+type chase
+frame ship
+target ship
+hide cards
+pickup TheExpanse_Torpedo | 5 4 -20 | 15 | 2 | 60
+cue Choose TORP, then start the shot by hand and fire a torpedo. The camera goes with it
+key 45 25 -60 | 0 0 60 | 60
+
+shot 22 | Torpedo barrage (TheExpanse)
+arm auto
+type chase
+frame ship
+target ship
+hide cards
+aimorbit 900 | 15 | -50 50 | 5 | 50
+cue Choose TORP and fire at a station, the last one at its middle, then start the shot by hand
+key 60 40 60 | 0 0 0 | 45
+
+shot 23 | Tow truck at work (TheExpanse)
+arm auto
+type chase
+frame part TheExpanse_TowTruck
+target part
+cue Take the truck's controls near a ship and line up the cutter. Start the shot by hand, then cut
+key 55 -5 -40 | 0 -24 -24 | 50
+
+shot 24 | Towing out of the bay (TheExpanse)
+arm auto
+type tripod
+frame world
+target ship
+zoom follow
+cue Grapple a piece with the truck in the bay, then tow it up and out past the camera
+key -70 55 220 | -6 20 120 | 55
