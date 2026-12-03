@@ -20,7 +20,8 @@ namespace CinematicCam
             {
                 if (action == null || action.Name == pause) continue;
                 if (!sWas.ContainsKey(action)) { sWas[action] = action.Enabled; action.ClearInputState(); }
-                if (action.Enabled) action.Enabled = false;
+                // on again since: the game or another mod (a flight mod as you stand up) gave it back, so it goes back on
+                if (action.Enabled) { sWas[action] = true; action.Enabled = false; }
             }
         }
 

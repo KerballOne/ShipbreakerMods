@@ -1,0 +1,15 @@
+Changelog for the CinematicCam page on NexusMods. One block per version: the first line is the version to
+enter, the lines under it are the changelog lines.
+
+
+0.1.0
+First release.
+Free camera with a clean picture (no helmet, HUD, tool or markers), with an Xbox controller or mouse and keyboard.
+Path shots: smooth moves through your keyframes, saved in 30 slots.
+Orbit, Chase and Tripod shots that follow what you aim at, while you fly, cut or grapple.
+Shot list with 17 ready-made shots, each with what to do; five of them are for TheExpanse.
+A panel with the next step, showing the buttons of the controller or the keyboard, whichever you used last.
+Armed shots start by themselves when the ship moves.
+Slow motion, and render slow for smooth video at low frame rates.
+Zoom, exposure, roll, handheld shake, snap zoom, letterbox bars, and your own suit shown or hidden.
+Shot script (Shots\shots.txt) to write your own shots out exactly.
