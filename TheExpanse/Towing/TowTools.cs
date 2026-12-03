@@ -87,8 +87,8 @@ namespace TheExpanse
                         break;
                     // the grapplers turned out a little ([Towing] GrapplerSplay), so they stay clear of each other (the leg's
                     // right is outward for the left leg once turned to point back, inward for the right)
-                    case "LeftLeg": if (grapple != null) { LeftGrapple = Splay(Mount(limb, grapple.Value, scale * 2f, "Grapple", fitted), 1f); fitted.Add("grappler on the left leg"); } break;
-                    case "RightLeg": if (grapple != null) { RightGrapple = Splay(Mount(limb, grapple.Value, scale * 2f, "Grapple", fitted), -1f); fitted.Add("grappler on the right leg"); } break;
+                    case "LeftLeg": if (grapple != null) { LeftGrapple = Splay(AtEmitters(Mount(limb, grapple.Value, scale * 2f, "Grapple", fitted)), 1f); fitted.Add("grappler on the left leg"); } break;
+                    case "RightLeg": if (grapple != null) { RightGrapple = Splay(AtEmitters(Mount(limb, grapple.Value, scale * 2f, "Grapple", fitted)), -1f); fitted.Add("grappler on the right leg"); } break;
                 }
             }
             if (lamp != null) TowLights.Housings(lamp.Value.mesh, lamp.Value.materials);
@@ -111,6 +111,13 @@ namespace TheExpanse
             Plugin.Log.LogWarning($"[Towing] the {what} has no mesh.");
             return null;
         }
+
+        // The grapple gun's four emitters stand above the middle of its box (its grip and carabiner hang below): the beam
+        // starts in the middle between them, at their front (measured on SM_Hab_Prop_WorkbenchTool_GrappleGun: x +-0.160,
+        // y 0.084 and 0.289, front z 0.453).
+        static readonly Vector3 GrappleEmitters = new Vector3(0f, 0.187f, 0.453f);
+
+        static Transform AtEmitters(Transform muzzle) { muzzle.localPosition = GrappleEmitters; return muzzle; }
 
         // A tool turned about its limb tip's up, its back end staying on the tip.
         static Transform Splay(Transform muzzle, float side)
