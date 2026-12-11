@@ -2,6 +2,12 @@ Changelog for the TheExpanse page on NexusMods. One block per version: the first
 enter, the lines under it are the changelog lines.
 
 
+1.0.0
+New option Magnetic Mine Repulsion (EXPANSE tab, [DemoCharges] in the settings file): demo charges stick where the game refused them. Where neighbouring parts overlap the spot the charge no longer shows red, and on curved or oddly shaped panels a charge that would come loose is held on its part and moves with it.
+Magnetic Mine Repulsion: On as the game has it, Off always sticks, Powered (the default) as the game has it while the ship has main power (a generator running, or the reactor's electricity on ships without generators) and always sticks once it is lost.
+Options page sliders can show named stops (OFF / POWERED / ON).
+Gentle separation is tunable in the settings file ([Parts] SeparationHeavyMass, SeparationHeavySpeed, SeparationLightMass, SeparationLightSpeed, SeparationSweepSeconds) and changes take effect at once.
+
 0.9.2
 The truck's grapple beams start in the middle of the four emitters on each grappler.
 ships.json now also fits the Atlas, the Gecko and the Javelin for flight.

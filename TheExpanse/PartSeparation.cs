@@ -19,10 +19,12 @@ namespace TheExpanse
     // change of mass (a body that is cut in two).
     internal static class PartSeparation
     {
-        const float HeavyLimit = 0.3f;      // m/s, for bodies of HeavyMass or more; also what every new body starts with
-        const float LightMass = 100f;       // kg; bodies this light or lighter keep the game's own limit
-        const float HeavyMass = 5000f;      // kg
-        const float SweepSeconds = 0.25f;
+        // All from the settings file, read live: saving it while the game runs takes effect at once.
+        static float HeavyLimit => Mathf.Max(0.01f, Plugin.SeparationHeavySpeed.Value);    // m/s, for bodies of HeavyMass or more; also what every new body starts with
+        static float HeavyMass => Mathf.Max(LightMass * 1.01f, Plugin.SeparationHeavyMass.Value);   // kg
+        static float LightMass => Mathf.Max(0.01f, Plugin.SeparationLightMass.Value);      // kg; bodies this light or lighter get LightLimit
+        static float LightLimit => Plugin.SeparationLightSpeed.Value > 0f ? Plugin.SeparationLightSpeed.Value : sStockLimit;   // 0: the game's own
+        static float SweepSeconds => Mathf.Max(0.02f, Plugin.SeparationSweepSeconds.Value);
 
         // Set when a ship starts spawning: true for a ship that comes from a mod. Stock ships are left as the game has them.
         internal static bool CustomShip;
@@ -42,11 +44,8 @@ namespace TheExpanse
             }
             if (!sApplied)
             {
-                Physics.defaultMaxDepenetrationVelocity = HeavyLimit;
                 sApplied = true;
-                sNextSweep = 0f;
-                Plugin.Log.LogInfo($"[Parts] gentle separation on for this ship: bodies of {HeavyMass:F0} kg or more are pushed apart at no more than " +
-                                   $"{HeavyLimit} m/s, bodies up to {LightMass:F0} kg at the game's own {sStockLimit} m/s.");
+                Apply("on for this ship");
             }
             if (Time.unscaledTime < sNextSweep) return;
             sNextSweep = Time.unscaledTime + SweepSeconds;
@@ -58,10 +57,25 @@ namespace TheExpanse
             }
         }
 
+        // After the settings file is re-read: new values take hold on every body at once.
+        internal static void OnSettingsChanged()
+        {
+            if (sApplied && Plugin.GentleSeparation.Value) Apply("settings changed");
+        }
+
+        static void Apply(string why)
+        {
+            Physics.defaultMaxDepenetrationVelocity = HeavyLimit;
+            sNextSweep = 0f;
+            Plugin.Log.LogInfo($"[Parts] gentle separation {why}: bodies of {HeavyMass:F0} kg or more are pushed apart at no more than " +
+                               $"{HeavyLimit} m/s, bodies up to {LightMass:F0} kg at {Mathf.Max(HeavyLimit, LightLimit)} m/s, " +
+                               $"every {SweepSeconds} s.");
+        }
+
         // Slides on a log scale in both mass and speed: each doubling of mass lowers the limit by the same factor.
         static float LimitFor(float mass)
         {
-            float light = Mathf.Max(HeavyLimit, sStockLimit);
+            float light = Mathf.Max(HeavyLimit, LightLimit);
             float t = Mathf.Clamp01(Mathf.Log(Mathf.Max(mass, 0.01f) / LightMass) / Mathf.Log(HeavyMass / LightMass));
             return light * Mathf.Pow(HeavyLimit / light, t);
         }

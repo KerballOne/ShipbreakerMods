@@ -39,6 +39,8 @@ namespace TheExpanse
             public Func<bool>? ActiveWhen = null;
             // Shown instead of 0.
             public string? ZeroLabel;
+            // Named stops, one per whole number from Min (an enum setting: its values in order).
+            public string[]? Labels;
 
             public Setting(string heading, string label, ConfigEntryBase entry, bool isSlider = false, float min = 0f, float max = 1f, float controllerStep = 1f)
             {
@@ -69,6 +71,8 @@ namespace TheExpanse
             new Setting("FLIGHT", "Weapons", Plugin.WeaponsEnabled),
             new Setting("FLIGHT", "PDC Aim Assist", Plugin.WeaponsPdcAimAssist) { ActiveWhen = () => Plugin.WeaponsEnabled.Value },
             new Setting("TOWING", "Grapple Limit (t)", Plugin.TowingGrappleLimit, true, 50f, 2000f, 50f),
+            new Setting("DEMO CHARGES", "Magnetic Mine Repulsion", Plugin.DemoChargeRepulsion, true, 0f, 2f, 1f)
+                { Labels = new[] { "OFF", "POWERED", "ON" } },
             new Setting("ENEMIES", "Enemy Turrets", Plugin.EnemiesEnabled),
             new Setting("ENEMIES", "Player Damage", Plugin.EnemyPlayerDamageOn) { ActiveWhen = () => Plugin.EnemiesEnabled.Value },
             new Setting("ENEMIES", "Damage per Round", Plugin.EnemyDamagePerRound, true, 0f, 100f, 5f)
@@ -470,7 +474,9 @@ namespace TheExpanse
                 if (off) return;            // the time itself is kept for when it is switched back on
             }
             value = Mathf.Clamp(value, setting.Min, setting.Max);
-            EditSession.Set(setting.Entry, setting.Entry.SettingType == typeof(int) ? (object)Mathf.RoundToInt(value) : Mathf.Round(value));
+            var type = setting.Entry.SettingType;
+            EditSession.Set(setting.Entry, type.IsEnum ? Enum.ToObject(type, Mathf.RoundToInt(value))
+                : type == typeof(int) ? (object)Mathf.RoundToInt(value) : Mathf.Round(value));
         }
 
         internal static void SetBool(int index, bool value)
@@ -737,6 +743,7 @@ namespace TheExpanse
                 }
                 var text = OptionsTab.SliderValueText(__instance);
                 if (text != null) text.text = OptionsTab.IsOff(binding.Index) ? "OFF"
+                    : setting.Labels != null ? setting.Labels[Mathf.Clamp(Mathf.RoundToInt(value - setting.Min), 0, setting.Labels.Length - 1)]
                     : setting.ZeroLabel != null && value < 0.5f ? setting.ZeroLabel : value.ToString("F0", CultureInfo.InvariantCulture);
                 OptionsTab.Gray(__instance, OptionsTab.IsActive(binding.Index));
             }

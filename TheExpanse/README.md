@@ -206,6 +206,13 @@ Saving the file while the game is running applies the change within a second.
 
 **[Parts]**
 - **GentleSeparation** (default true): on custom ships, limit how fast overlapping parts are pushed apart when they separate, by mass.
+- **SeparationHeavyMass** (default 5000): parts of this mass (kg) or more are pushed apart at SeparationHeavySpeed.
+- **SeparationHeavySpeed** (default 0.3): the most speed (m/s) heavy parts are pushed apart at; newly freed parts start with it too. Lower is gentler.
+- **SeparationLightMass** (default 100): parts of this mass (kg) or less are pushed apart at SeparationLightSpeed; parts in between slide smoothly between the two.
+- **SeparationLightSpeed** (default 0): the most speed (m/s) light parts are pushed apart at; 0 means the game's own 10 m/s.
+- **SeparationSweepSeconds** (default 0.25): how often every part's limit is set again from its mass.
+
+All five take effect as soon as the settings file is saved.
 
 **[Haunting]** (custom ghost ships only)
 - **RollShip** (default true): the ship rolls now and then.
@@ -273,6 +280,9 @@ Saving the file while the game is running applies the change within a second.
 - **PdcWarnSeconds** (4), **PdcOverheatSeconds** (6), **PdcOverheatCooldown** (6), **PdcCooldown** (2): a PDC's square flashes after this long firing without a break, it overheats at this long (0 = never) and is out this long; stopped while flashing, it cools this long.
 
 - **PdcAimAssist** (true): an enemy turret inside the PDC reticle is the target.
+
+**[DemoCharges]**
+- **MagneticMineRepulsion** (Powered): "Magnetic Mine Repulsion" in the options page, where demo charges will not stay: aimed where neighbouring parts overlap the spot the charge shows red and is refused, and on curved or oddly shaped panels it comes loose and bounces off (as on the hand-built hulls of custom ships). **On**: as the game has it. **Off**: charges are never refused, and one the game cannot attach is held on its part and moves with it. **Powered**: as the game has it while the ship has main power (a power generator running, or on a ship without generators its reactor's electricity), off once it is lost. Parts the game makes uncuttable by charges stay uncuttable. Setup mode is not affected.
 
 **[Weapons - Enemy]** (the main ones; the rest are explained in the settings file)
 - **Turrets** (true), **PlayerDamage** (true), **PlayerDamagePerRound** (4), **DamagePerRound** (25): the enemy turrets, whether they fire at you in your suit and how much of your health a round takes, and the heat a round does to your ship.

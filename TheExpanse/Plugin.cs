@@ -26,6 +26,8 @@ namespace TheExpanse
         internal static ConfigEntry<bool> ExtendPressureEffects = null!;
         internal static ConfigEntry<float> PressureEffectSeconds = null!;
         internal static ConfigEntry<bool> GentleSeparation = null!;
+        internal static ConfigEntry<float> SeparationHeavyMass = null!, SeparationHeavySpeed = null!, SeparationLightMass = null!,
+                                           SeparationLightSpeed = null!, SeparationSweepSeconds = null!;
         internal static ConfigEntry<bool> RollShip = null!;
         internal static ConfigEntry<float> RollDegreesPerSecond = null!;
         internal static ConfigEntry<float> RollSeconds = null!;
@@ -134,6 +136,7 @@ namespace TheExpanse
         internal static ConfigEntry<float> FlightMasterJackMass = null!;
         internal static ConfigEntry<float> FlightLightJackMass = null!;
         internal static ConfigEntry<bool> WeaponsEnabled = null!, WeaponsPdcAimAssist = null!;
+        internal static ConfigEntry<MineRepulsionMode> DemoChargeRepulsion = null!;
         internal static ConfigEntry<float> WeaponsAimSpeed = null!, WeaponsPdcSlewRate = null!, WeaponsPdcRange = null!;
         internal static ConfigEntry<float> WeaponsPdcRate = null!, WeaponsPdcMuzzleSpeed = null!, WeaponsPdcHeatPerRound = null!;
         internal static ConfigEntry<float> WeaponsPdcOverheatSeconds = null!, WeaponsPdcWarnSeconds = null!, WeaponsPdcCooldown = null!, WeaponsPdcOverheatCooldown = null!;
@@ -215,6 +218,24 @@ namespace TheExpanse
                 "up to 10 m/s the moment they separate. With this on, that push is limited by mass: parts of 5 tonnes or more are " +
                 "eased apart at 0.3 m/s, parts up to 100 kg keep the game's speed, and parts in between fall on a smooth slide. The " +
                 "grapple, tethers, explosions and decompression are not changed. The game's own ships are left alone.");
+            SeparationHeavyMass = Config.Bind("Parts", "SeparationHeavyMass", 5000f, new ConfigDescription(
+                "With GentleSeparation on: parts of this mass (kg) or more are pushed apart at SeparationHeavySpeed.",
+                new AcceptableValueRange<float>(1f, 1000000f)));
+            SeparationHeavySpeed = Config.Bind("Parts", "SeparationHeavySpeed", 0.3f, new ConfigDescription(
+                "With GentleSeparation on: the most speed (m/s) at which heavy parts are pushed apart. Also what every newly freed " +
+                "part starts with, until the next pass (a few times a second) sets it from its mass. Lower is gentler.",
+                new AcceptableValueRange<float>(0.01f, 10f)));
+            SeparationLightMass = Config.Bind("Parts", "SeparationLightMass", 100f, new ConfigDescription(
+                "With GentleSeparation on: parts of this mass (kg) or less are pushed apart at SeparationLightSpeed. Parts between " +
+                "this and SeparationHeavyMass fall on a smooth slide (log scale) between the two speeds.",
+                new AcceptableValueRange<float>(0.01f, 1000000f)));
+            SeparationLightSpeed = Config.Bind("Parts", "SeparationLightSpeed", 0f, new ConfigDescription(
+                "With GentleSeparation on: the most speed (m/s) at which light parts are pushed apart. 0 means the game's own (10 m/s).",
+                new AcceptableValueRange<float>(0f, 100f)));
+            SeparationSweepSeconds = Config.Bind("Parts", "SeparationSweepSeconds", 0.25f, new ConfigDescription(
+                "With GentleSeparation on: how often (seconds) every part's limit is set again from its mass. Lower follows newly " +
+                "freed parts sooner but costs more.",
+                new AcceptableValueRange<float>(0.02f, 5f)));
 
             HauntStockShips = Config.Bind("Haunting", "HauntStockShips", false,
                 "Also add this mod's haunting (ship roll, haunted lights, helmet flicker, node radiation, growth removal) to the " +
@@ -635,6 +656,12 @@ namespace TheExpanse
                 "How far the PDCs reach, in meters: the aim point is the first thing the cursor's line meets within it, else a point this far out.");
             WeaponsPdcAimAssist = Config.Bind("Weapons", "PdcAimAssist", true,
                 "PDC aim assist: an enemy turret inside the PDC reticle (and in range, not behind anything) is targeted, so the reticle's dot turns red sooner and the PDCs fire at it.");
+            DemoChargeRepulsion = Config.Bind("DemoCharges", "MagneticMineRepulsion", MineRepulsionMode.Powered,
+                "Where demo charges will not stay: aimed where neighbouring parts overlap the spot the charge shows red and is refused, and " +
+                "on curved or oddly shaped panels it comes loose and bounces off. On: as the game has it. Off: charges are never refused, " +
+                "and one the game cannot attach is held on its part (it moves with it). Powered: as the game has it while the " +
+                "ship has main power (a power generator running, or on a ship without generators its reactor's electricity), off once " +
+                "it is lost. Parts the game makes uncuttable by charges stay uncuttable.");
             FlightLightJackMass = Config.Bind("Flight", "LightJackMass", 20f,
                 "With FreeJacks on: each light jack's weight, in tonnes.");
 
@@ -827,6 +854,9 @@ namespace TheExpanse
             Main.EventSystem.AddHandler<DemoChargeFreeFloatingEvent>(ShipSetup.OnChargeFreeFloating);
             Main.EventSystem.AddHandler<DemoChargeDeployedEvent>(SetupLog.Deployed);
             Main.EventSystem.AddHandler<DemoChargeInstantiatedEvent>(SetupLog.Instantiated);
+            Main.EventSystem.AddHandler<DemoChargeInstantiatedEvent>(TheExpanse.MineRepulsion.OnChargeMade);
+            Main.EventSystem.AddHandler<DemoChargeFreeFloatingEvent>(TheExpanse.MineRepulsion.OnChargeFreeFloating);
+            Main.EventSystem.AddHandler<DemoChargeDeployedEvent>(TheExpanse.MineRepulsion.OnChargeDeployed);
             Main.EventSystem.AddHandler<DemoChargeFreeFloatingEvent>(SetupLog.FreeFloating);
             Main.EventSystem.AddHandler<InteractionEvent>(TheExpanse.ReactorControl.OnInteraction);
             Main.EventSystem.AddHandler<BreakableJointEvent>(ev =>
@@ -884,6 +914,7 @@ namespace TheExpanse
             ShipRoll.OnSettingsChanged();
             TowLights.Apply();
             HauntedLights.OnSettingsChanged();
+            PartSeparation.OnSettingsChanged();
         }
 
         private void OnGUI()
@@ -911,6 +942,8 @@ namespace TheExpanse
             catch (Exception ex) { Log.LogError("[Controls] " + ex); }
             try { ShipSetup.Tick(); SetupLog.Tick(); }
             catch (Exception ex) { Log.LogError("[Setup] " + ex); }
+            try { TheExpanse.MineRepulsion.Tick(); }
+            catch (Exception ex) { Log.LogError("[Mines] " + ex); }
             try { PhysicsCostTest.Tick(); }
             catch (Exception ex) { Log.LogError("[Physics test] " + ex); }
             try { NodeTestTools.Tick(); TheExpanse.ReactorControl.TestKeys(); }
