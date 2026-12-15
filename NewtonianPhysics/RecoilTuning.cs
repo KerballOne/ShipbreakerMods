@@ -138,6 +138,30 @@ namespace NewtonianPhysics
             }
         }
 
+        // The player's rigidbody, found once and kept: FindObjectOfType walks every object in the
+        // scene, and calling it (plus a Traverse) every physics tick while the Scalpel fired took a
+        // ship-sized scene down to single-digit FPS (slow ticks pile up more ticks per frame). Unity's
+        // == null is true once the cached body is destroyed (scene change), which triggers a new
+        // lookup; failed lookups are retried at most once a second.
+        private static Rigidbody? sPlayerRigidbody;
+        private static float sPlayerRigidbodyNextLookup = -1f;
+
+        private static Rigidbody? ScalpelPlayerRigidbody()
+        {
+            if (sPlayerRigidbody != null)
+                return sPlayerRigidbody;
+
+            if (Time.unscaledTime < sPlayerRigidbodyNextLookup)
+                return null;
+            sPlayerRigidbodyNextLookup = Time.unscaledTime + 1f;
+
+            var grabController = Object.FindObjectOfType<GrabController>();
+            sPlayerRigidbody = grabController == null
+                ? null
+                : Traverse.Create(grabController).Field("m_PlayerRigidbodyReference").GetValue<Rigidbody>();
+            return sPlayerRigidbody;
+        }
+
         // Called every FixedUpdate from Plugin - applies the constant Scalpel recoil for as long as the
         // flag set above is still fresh (set within the last Update tick; if HandleCuttingState stops
         // running - trigger released, target lost, tool unequipped - the flag goes stale within one frame
@@ -157,10 +181,7 @@ namespace NewtonianPhysics
             if (acceleration <= 0f)
                 return;
 
-            var grabController = Object.FindObjectOfType<GrabController>();
-            Rigidbody? playerRigidbody = grabController == null
-                ? null
-                : Traverse.Create(grabController).Field("m_PlayerRigidbodyReference").GetValue<Rigidbody>();
+            Rigidbody? playerRigidbody = ScalpelPlayerRigidbody();
             if (playerRigidbody == null)
                 return;
 

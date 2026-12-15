@@ -1,0 +1,6 @@
+Changelog for the NewtonianPhysics page on NexusMods. One block per version: the first line is the version to
+enter, the lines under it are the changelog lines.
+
+
+1.3.1
+Fixed a large frame rate drop (down to single digits on big ships) while firing the Scalpel/Stinger with Scalpel recoil on. The recoil looked for the player across the whole scene on every physics tick; it now finds the player once.
