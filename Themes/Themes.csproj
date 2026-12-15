@@ -56,6 +56,16 @@
                Private="false" />
   </ItemGroup>
 
+  <!-- the upload zip (Directory.Build.targets): NAudio, the pictures in their folders and the empty Audio folders,
+       laid out as DeployToBepInEx lays them out below -->
+  <ItemGroup>
+    <DistFile Include="$(OutputPath)NAudio.dll" />
+    <DistFile Include="Menu\*.png;Menu\*.jpg;Menu\*.jpeg" DistFolder="Menu" />
+    <DistFile Include="Loading\*.png;Loading\*.jpg;Loading\*.jpeg" DistFolder="Loading" />
+    <DistFile Include="Planet\*.png;Planet\*.jpg;Planet\*.jpeg" DistFolder="Planet" />
+    <DistEmptyFolder Include="Audio\Shift;Audio\Loading" />
+  </ItemGroup>
+
   <!-- The pictures ship beside the DLL in the same three folders they have here. Audio\Shift is created empty: the
        tracks are the user's own and are not part of the project. -->
   <Target Name="DeployToBepInEx" AfterTargets="Build">

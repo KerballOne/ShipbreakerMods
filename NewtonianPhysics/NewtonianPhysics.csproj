@@ -38,19 +38,4 @@
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
           DestinationFolder="$(GameDir)\BepInEx\plugins\NewtonianPhysics\" />
   </Target>
-
-  <!-- Release builds also make the Nexus upload: dist\NewtonianPhysics-<Version>.zip holding a
-       NewtonianPhysics\ folder with the DLL and README. dist\ is git-ignored. -->
-  <Target Name="PackageDist" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
-    <PropertyGroup>
-      <DistStage>$(MSBuildProjectDirectory)\obj\dist-stage\</DistStage>
-      <DistZip>$(MSBuildProjectDirectory)\dist\NewtonianPhysics-$(Version).zip</DistZip>
-    </PropertyGroup>
-    <RemoveDir Directories="$(DistStage)" />
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll;README.md" DestinationFolder="$(DistStage)NewtonianPhysics\" />
-    <MakeDir Directories="$(MSBuildProjectDirectory)\dist" />
-    <ZipDirectory SourceDirectory="$(DistStage)" DestinationFile="$(DistZip)" Overwrite="true" />
-    <RemoveDir Directories="$(DistStage)" />
-    <Message Importance="high" Text="NewtonianPhysics -> $(DistZip)" />
-  </Target>
 </Project>

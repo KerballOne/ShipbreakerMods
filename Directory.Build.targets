@@ -1,0 +1,35 @@
+<Project>
+  <!-- Every mod's Release build also makes its upload zip, for Nexus and the GitHub release:
+         <Project>\dist\<DistName>-<Version>.zip   (dist\ is git-ignored)
+       holding one <DistName>\ folder, the way it unpacks into BepInEx\plugins\:
+         - the mod's DLL
+         - README.md, when the project has one
+         - the project's DistFile items, each into its DistFolder metadata's subfolder (none: beside the DLL)
+         - the project's DistEmptyFolder items, created empty (e.g. folders the user fills)
+       DistName defaults to the project's name. Set DistDisabled to true in a project to skip it. -->
+  <PropertyGroup>
+    <DistName Condition="'$(DistName)' == ''">$(MSBuildProjectName)</DistName>
+  </PropertyGroup>
+
+  <Target Name="PackageDist" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' and '$(DistDisabled)' != 'true'">
+    <PropertyGroup>
+      <DistStage>$(MSBuildProjectDirectory)\obj\dist-stage\</DistStage>
+      <DistRoot>$(DistStage)$(DistName)\</DistRoot>
+      <DistZip>$(MSBuildProjectDirectory)\dist\$(DistName)-$(Version).zip</DistZip>
+    </PropertyGroup>
+    <ItemGroup>
+      <_DistRootFile Include="$(OutputPath)$(AssemblyName).dll" />
+      <_DistRootFile Include="$(MSBuildProjectDirectory)\README.md" Condition="Exists('$(MSBuildProjectDirectory)\README.md')" />
+    </ItemGroup>
+
+    <RemoveDir Directories="$(DistStage)" />
+    <MakeDir Directories="$(DistRoot)" />
+    <Copy SourceFiles="@(_DistRootFile)" DestinationFolder="$(DistRoot)" />
+    <Copy SourceFiles="@(DistFile)" DestinationFolder="$(DistRoot)%(DistFile.DistFolder)" />
+    <MakeDir Directories="@(DistEmptyFolder->'$(DistRoot)%(Identity)')" />
+    <MakeDir Directories="$(MSBuildProjectDirectory)\dist" />
+    <ZipDirectory SourceDirectory="$(DistStage)" DestinationFile="$(DistZip)" Overwrite="true" />
+    <RemoveDir Directories="$(DistStage)" />
+    <Message Importance="high" Text="$(MSBuildProjectName) -> $(DistZip)" />
+  </Target>
+</Project>

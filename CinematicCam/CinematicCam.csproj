@@ -36,6 +36,11 @@
     <Reference Include="Unity.RenderPipelines.HighDefinition.Runtime" HintPath="$(GameDir)\Shipbreaker_Data\Managed\Unity.RenderPipelines.HighDefinition.Runtime.dll" Private="false" />
   </ItemGroup>
 
+  <!-- the upload zip (Directory.Build.targets) also carries the shot script -->
+  <ItemGroup>
+    <DistFile Include="Shots\shots.txt" DistFolder="Shots" />
+  </ItemGroup>
+
   <Target Name="DeployToBepInEx" AfterTargets="Build">
     <MakeDir Directories="$(GameDir)\BepInEx\plugins\CinematicCam\" />
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"

@@ -112,6 +112,12 @@
                Private="false" />
   </ItemGroup>
 
+  <!-- the upload zip (Directory.Build.targets) also carries ships.json, the ship fittings made in Setup Mode; it is
+       kept in the game's plugin folder (not in the repo), so it is taken from there -->
+  <ItemGroup>
+    <DistFile Include="$(GameDir)\BepInEx\plugins\TheExpanse\ships.json" Condition="Exists('$(GameDir)\BepInEx\plugins\TheExpanse\ships.json')" />
+  </ItemGroup>
+
   <Target Name="DeployToBepInEx" AfterTargets="Build">
     <MakeDir Directories="$(GameDir)\BepInEx\plugins\TheExpanse\" />
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
