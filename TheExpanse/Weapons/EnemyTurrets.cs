@@ -6,19 +6,24 @@ using UnityEngine;
 namespace TheExpanse
 {
     // Enemy PDC turrets ([Enemies]): small turrets (the placed turrets' model, dark with a red slot) floating around the
-    // salvage stations, the Polaris and the village ships (riding with them), set up with the stations (StationDamage).
-    //   target:  your ship while you fly it, or a torpedo of yours in flight, whichever is nearer, tracked within
-    //            TrackingRange and fired on as a threat (within CloseRange, or closing to reach it within
-    //            ThreatSeconds), in bursts of BurstSeconds with HoldSeconds between;
+    // salvage stations, the Polaris and the village ships (riding with them), set up with the stations (StationDamage);
+    // in a towing game with SalvageAmbush, a few more floating round the ship to tow (AmbushTurrets, AmbushDistance off it).
+    //   target:  the nearest within TrackingRange of: the ship to tow (a towing game), once you have come within
+    //            ArmDistanceKm of it (armed: then for good), a part of it picked at random and held a few seconds; a
+    //            torpedo of yours in flight; with FireOnPlayer, your ship while you fly it (or you in your suit), fired
+    //            on as a threat (within CloseRange, or closing to reach it within ThreatSeconds). In bursts of
+    //            BurstSeconds with HoldSeconds between;
     //   aim:     poor: the gun turns at EnemyTurnRate toward where the target was a moment ago (it lags a moving
     //            target), and each round lands up to ScatterMeters off where it aims (meters, not degrees: as
     //            likely to miss close in as far out);
-    //   fire:    EnemyFireRate rounds a second, every one a red tracer, no sound. A round hitting your ship heats the
-    //            part it hits (EnemyDamagePerRound); one meeting a torpedo sets it off. Ammunition is unlimited; a
-    //            turret that has hit your ship tracks it EnemyBurstAfterHit seconds more, then only your torpedoes;
+    //   fire:    EnemyFireRate rounds a second, every one a red tracer, no sound. A round hitting the ship to tow (or
+    //            the ship you fly) damages the part it hits (PartDamagePercent of a part's integrity, or a count toward
+    //            HullHits for plain hull, which is then blown off); one meeting a torpedo sets it off.
+    //            Ammunition is unlimited;
     //   hit:     one hit of anything (a PDC round, the rail gun's slug, a torpedo's blast) destroys it: a small blast,
     //            and it may spill loot as the stations do;
-    //   HUD:     a red hexagon on each live one, with its distance, while seated (FlightHud).
+    //   HUD:     a red hexagon on each live one that has opened fire, with its distance, while seated (FlightHud).
+    //            With SalvageAmbush the ship to tow is not marked until its first hit (its distress beacon).
     internal static class EnemyTurrets
     {
         sealed class Enemy
@@ -29,9 +34,14 @@ namespace TheExpanse
             internal Vector3 AimAt;                     // where it believes the target is (lagging)
             internal bool HasAim;
             internal float Due;                         // rounds owed this frame
-            internal float OutAt = -1f;                 // Time.time it runs out (after first hitting your ship)
+            internal bool Revealed;                     // it has opened fire: marked on the HUD from then on
+            internal Transform? Mark;                   // the part of the ship to tow it aims at, until MarkUntil
+            internal Rigidbody? MarkBody;
+            internal float MarkUntil;
             internal float Burst;                       // seconds fired in this burst (cools while not firing)
-            internal float HoldUntil = -1f;             // Time.time its overheat hold ends
+            internal float HoldUntil = -1f;             // Time.time its overheat hold ends (or its first burst starts)
+            internal float BurstLength;                 // this burst's length (BurstSeconds, give or take half), 0: roll one
+            internal float RateScale = Random.Range(0.8f, 1.2f);    // its own fire rate, around FireRate
             internal Vector3 LastPos, ParentScale;      // last frame's place (its velocity), its parent's scale undone
             internal bool HasLast;
             internal float Spread;                      // degrees each round may fly off, from the target's crossing speed
@@ -75,7 +85,165 @@ namespace TheExpanse
             sShown = true;
             sHitsLogged.Clear();
             sHitChecks.Clear();
+            sHullHits.Clear(); sHullGone.Clear();
+            sBroken.Clear();
+            sHullBroken = 0;
             sFreeSparks.Clear();
+            if (sAmbush != null) Object.Destroy(sAmbush.gameObject);
+            sAmbush = null;
+            sArmed = sBeacon = sHuntDecided = sHunt = false;
+            sAmbushPlaced = 0;
+            sNextReinforce = 0f;
+            ToastUntil = 0f;
+            sSignalOff = sSignalOffTo = Vector3.zero;
+            sSignalNext = 0f;
+        }
+
+        // ---- the ship to tow: armed, the ambush round it, its distress beacon -----------------------------------
+
+        static Transform? sAmbush;                  // the ambush turrets' parent
+        static bool sArmed;                         // you have come within ArmDistanceKm of the ship to tow: it is fired on
+        static bool sBeacon;                        // it has been hit: its distress beacon (marked on the HUD)
+        static bool sHuntDecided, sHunt;            // this level: the ship out in space with SalvageAmbush (worked out once)
+        internal static string Toast { get; private set; } = "";
+        internal static float ToastUntil { get; private set; }
+
+        // The ship to tow marked on the HUD: with SalvageAmbush (and the ship out in space), only after its distress beacon.
+        internal static bool ShipMarked => sBeacon || (sHuntDecided && !sHunt)
+                                        || !(Plugin.Enabled.Value && Plugin.EnemiesEnabled.Value && Plugin.EnemySalvageAmbush.Value && TowSpawn.Active);
+
+        // A towing game: the ship to tow's box, and whether the turrets fire on it (armed: you came within ArmDistanceKm).
+        // The first time it is found: whether it is a hunt (out in space with SalvageAmbush), and the ambush laid.
+        static bool Salvage(out Bounds box)
+        {
+            box = default;
+            if (!TowSpawn.Active || !TowTruck.TryTarget(out box)) return false;
+            if (!sHuntDecided)
+            {
+                sHuntDecided = true;
+                float fromBay = Vector3.Distance(box.center, BayAt());
+                sHunt = Plugin.EnemySalvageAmbush.Value && fromBay > Mathf.Max(1000f, Plugin.EnemySafeRadius.Value + 500f);
+                Plugin.Log.LogInfo($"[Enemies] the ship to tow '{TowSpawn.ShipName}' is {fromBay / 1000f:0.0} km from the bay: " +
+                                   (sHunt ? "unmarked until its distress beacon, an ambush round it." : "marked (no ambush)."));
+                if (sHunt) Ambush(box);
+            }
+            if (!sArmed)
+            {
+                float arm = Mathf.Max(0f, Plugin.EnemyArmDistance.Value) * 1000f;
+                var you = YouAt();
+                if (arm <= 0f || box.SqrDistance(you) <= arm * arm)
+                {
+                    sArmed = true;
+                    sNextReinforce = Time.time + Mathf.Max(5f, Plugin.EnemyAmbushEscalate.Value);
+                    Plugin.Log.LogInfo($"[Enemies] armed: you are {Mathf.Sqrt(box.SqrDistance(you)) / 1000f:0.0} km from '{TowSpawn.ShipName}'; the turrets in reach open fire on it.");
+                }
+            }
+            if (sArmed && sHunt) Reinforce(box);
+            return sArmed;
+        }
+
+        // where you are: the ship you fly, or you in your suit (the camera, until your body is found)
+        static Vector3 YouAt()
+        {
+            if (FlightModel.Flying) return FlightModel.ShipPosition;
+            if (Suit() is Collider suit && suit.gameObject.activeInHierarchy) return suit.bounds.center;
+            var camera = Camera.main;
+            return camera != null ? camera.transform.position : BayAt();
+        }
+
+        // The ambush round the ship to tow: one turret laid at first (AmbushStartTurrets), one more every
+        // AmbushEscalateSeconds once you have armed them, up to AmbushTurrets. Each AmbushDistance off the ship's outside
+        // where it is then (within TrackingRange of it), spread over a sphere turned at random (each new one in its own
+        // place on it), with the ship well up in its sight (not overhead: its gun raises only so far).
+        static Quaternion sAmbushTurn;
+        static int sAmbushPlaced;
+        static float sNextReinforce;
+
+        static int AmbushCount => Mathf.Clamp(Plugin.EnemyAmbushTurrets.Value, 0, 16);
+
+        static void Ambush(Bounds box)
+        {
+            sAmbushTurn = Random.rotation;
+            sAmbushPlaced = 0;
+            int start = Mathf.Clamp(Plugin.EnemyAmbushStart.Value, 0, AmbushCount);
+            for (int i = 0; i < start; i++) AmbushTurret(box);
+            Plugin.Log.LogInfo($"[Enemies] {start} of {AmbushCount} ambush turret(s) round '{TowSpawn.ShipName}' to start; one more every {Plugin.EnemyAmbushEscalate.Value:0} s once armed ({sSpawned} in all).");
+        }
+
+        // once armed: the next one when its time comes (not with the ship towed into the bay's reach)
+        static void Reinforce(Bounds box)
+        {
+            if (sAmbushPlaced >= AmbushCount || Time.time < sNextReinforce) return;
+            sNextReinforce = Time.time + Mathf.Max(5f, Plugin.EnemyAmbushEscalate.Value);
+            if (Vector3.Distance(box.center, BayAt()) < Mathf.Max(1000f, Plugin.EnemySafeRadius.Value + 500f)) return;
+            AmbushTurret(box);
+            Plugin.Log.LogInfo($"[Enemies] ambush reinforced: {sAmbushPlaced} of {AmbushCount} round '{TowSpawn.ShipName}'.");
+        }
+
+        static void AmbushTurret(Bounds box)
+        {
+            int count = Mathf.Max(1, AmbushCount), i = sAmbushPlaced++;
+            float size = Mathf.Max(0.5f, Plugin.EnemySize.Value);
+            float range = Mathf.Max(50f, Plugin.EnemyRange.Value);
+            float reach = box.extents.magnitude;
+            float off = Mathf.Clamp(Plugin.EnemyAmbushDistance.Value, 50f, Mathf.Max(50f, range * 0.85f - reach));
+            if (sAmbush == null) sAmbush = new GameObject("TheExpanse_Ambush").transform;
+            float k = (i + 0.5f) / count;
+            float theta = Mathf.Acos(1f - 2f * k), phi = i * 2.39996f;
+            var dir = sAmbushTurn * new Vector3(Mathf.Sin(theta) * Mathf.Cos(phi), Mathf.Cos(theta), Mathf.Sin(theta) * Mathf.Sin(phi));
+            var at = box.center + dir * (reach + off * Random.Range(0.85f, 1f));
+            var toShip = -dir;
+            var across = Vector3.ProjectOnPlane(Random.onUnitSphere, toShip);
+            if (across.sqrMagnitude < 1e-4f) across = Vector3.ProjectOnPlane(Vector3.up, toShip);
+            var up = (toShip + across.normalized).normalized;
+            var forward = Vector3.ProjectOnPlane(toShip, up).normalized;
+            var built = PdcTurrets.Build(sAmbush, at, up, forward, size, enemy: true);
+            built.Root.gameObject.SetActive(sShown);
+            var e = new Enemy { Name = $"Ambush turret {i + 1}", B = built };
+            foreach (var c in built.Colliders) sByCollider[c] = e;
+            sEnemies.Add(e);
+            sSpawned++;
+        }
+
+        // The hunt's faint signal, before the beacon (SignalHint): a point the signal seems to come from, off the ship by
+        // up to SignalErrorDegrees as seen from you, wandering to a new error every SignalWanderSeconds; and its distance
+        // in km. False with no hunt on, or once the ship is marked.
+        static Vector3 sSignalOff, sSignalOffTo;     // the error: across the line to the ship, as a fraction of its distance
+        static float sSignalNext;
+
+        internal static bool Signal(out Vector3 at, out float km)
+        {
+            at = Vector3.zero; km = 0f;
+            if (!Plugin.EnemySignalHint.Value || !sHuntDecided || !sHunt || sBeacon || !TowSpawn.Active) return false;
+            if (!(Plugin.Enabled.Value && Plugin.EnemiesEnabled.Value && Plugin.EnemySalvageAmbush.Value)) return false;
+            if (!TowTruck.TryTarget(out var box)) return false;
+            var you = YouAt();
+            var to = box.center - you;
+            float distance = to.magnitude;
+            if (distance < 1f) return false;
+            float tan = Mathf.Tan(Mathf.Clamp(Plugin.EnemySignalError.Value, 0f, 60f) * Mathf.Deg2Rad);
+            if (Time.unscaledTime >= sSignalNext)
+            {
+                sSignalNext = Time.unscaledTime + 15f;
+                sSignalOffTo = Random.onUnitSphere * Random.Range(0.3f, 1f);
+                if (sSignalOff == Vector3.zero) sSignalOff = sSignalOffTo;
+            }
+            sSignalOff = Vector3.MoveTowards(sSignalOff, sSignalOffTo, Time.unscaledDeltaTime * 0.1f);
+            var across = Vector3.ProjectOnPlane(sSignalOff, to / distance);
+            at = box.center + across * tan * distance;
+            km = Mathf.Round(Mathf.Sqrt(box.SqrDistance(you)) / 1000f);
+            return true;
+        }
+
+        static void Beacon(string why)
+        {
+            if (sBeacon) return;
+            sBeacon = true;
+            if (!sHunt) return;
+            string name = TowSpawn.ShipName.Length > 0 ? TowSpawn.ShipName.ToUpperInvariant() : "THE SHIP";
+            Toast = $"DISTRESS BEACON: {name} UNDER FIRE";
+            ToastUntil = Time.unscaledTime + 6f;
+            Plugin.Log.LogInfo($"[Enemies] distress beacon from '{TowSpawn.ShipName}' ({why}): marked on the HUD.");
         }
 
         // The live ones, for the HUD's red hexagons.
@@ -94,7 +262,7 @@ namespace TheExpanse
         {
             into.Clear();
             foreach (var e in sEnemies)
-                if (!e.Dead && e.B.Root != null && e.B.Root.gameObject.activeInHierarchy)
+                if (!e.Dead && e.Revealed && e.B.Root != null && e.B.Root.gameObject.activeInHierarchy)
                     into.Add(new Marker { At = e.B.Holder.position, Tracking = e.TrackingYou, Firing = IsFiring(e), Close = e.CloseToYou });
         }
 
@@ -384,7 +552,7 @@ namespace TheExpanse
             Enemy? found = null;
             foreach (var e in sEnemies)
             {
-                if (e.Dead || e.B.Holder == null || !e.B.Holder.gameObject.activeInHierarchy) continue;
+                if (e.Dead || !e.Revealed || e.B.Holder == null || !e.B.Holder.gameObject.activeInHierarchy) continue;
                 var to = e.B.Holder.position - eye;
                 float along = Vector3.Dot(to, dir);
                 if (along <= 1f || along > range) continue;
@@ -447,10 +615,18 @@ namespace TheExpanse
         {
             FlySparks(Time.deltaTime);
             CheckHits();
+            if (sBroken.Count > 0) PushBroken();
             FadeFlash();
-            if (sEnemies.Count == 0 && sRounds.Count == 0) return;
-            // Enemy Turrets switched off (or back on) in the options: all of them hidden (or shown again), their rounds gone
             bool on = Plugin.Enabled.Value && Plugin.EnemiesEnabled.Value;
+            // the ship to tow (a towing game, the ambush laid round it the first time): fired on once armed
+            var salvageBox = default(Bounds);
+            bool salvage = on && Salvage(out salvageBox);
+            if (sEnemies.Count == 0 && sRounds.Count == 0)
+            {
+                if (salvage && sHunt) Beacon("no turrets at all");
+                return;
+            }
+            // Enemy Turrets switched off (or back on) in the options: all of them hidden (or shown again), their rounds gone
             if (on != sShown)
             {
                 sShown = on;
@@ -462,14 +638,16 @@ namespace TheExpanse
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
             var shipCenter = Vector3.zero;
-            bool flying = FlightModel.Flying && FlightCamera.TryShipFrame(out shipCenter, out _, out _);
+            // you (your ship, or you in your suit) a target only with FireOnPlayer
+            bool fireOnPlayer = Plugin.EnemyFireOnPlayer.Value;
+            bool flying = fireOnPlayer && FlightModel.Flying && FlightCamera.TryShipFrame(out shipCenter, out _, out _);
             // the safe bubble round the work bay: your ship in it is not fired on
             SafeNow = false;
             if (flying && Plugin.EnemySafeZone.Value && InSafeZone(shipCenter)) { flying = false; SafeNow = true; }
             var shipVelocity = flying ? FlightModel.PointVelocity(shipCenter) : Vector3.zero;
             // or you in your suit (PlayerDamage on, not seated): the same target, your body
             sSuitTarget = false;
-            if (!FlightModel.Flying && !FlightSeat.Seated && Plugin.EnemyPlayerDamageOn.Value && Suit() is Collider suit && suit.gameObject.activeInHierarchy)
+            if (fireOnPlayer && !FlightModel.Flying && !FlightSeat.Seated && Plugin.EnemyPlayerDamageOn.Value && Suit() is Collider suit && suit.gameObject.activeInHierarchy)
             {
                 var at = suit.bounds.center;
                 if (Plugin.EnemySafeZone.Value && InSafeZone(at)) SafeNow = true;
@@ -489,6 +667,7 @@ namespace TheExpanse
             float range = Mathf.Max(50f, Plugin.EnemyRange.Value);
             float close = Mathf.Clamp(Plugin.EnemyCloseRange.Value, 0f, range), suitClose = Mathf.Clamp(Plugin.EnemySuitCloseRange.Value, 0f, range);
             float threatSeconds = Mathf.Max(0f, Plugin.EnemyThreatSeconds.Value);
+            bool salvageInReach = false;
             foreach (var e in sEnemies)
             {
                 if (e.Dead || e.B.Root == null || !e.B.Root.gameObject.activeInHierarchy) continue;
@@ -501,29 +680,47 @@ namespace TheExpanse
                 float closeYou = sSuitTarget ? suitClose : close;
                 e.CloseToYou = flying && (shipCenter - from).sqrMagnitude <= closeYou * closeYou;
                 e.LastPos = from; e.HasLast = true;
-                // the target: your ship, or a torpedo nearer than it, within reach
+                // the target: the nearest within reach of your ship (FireOnPlayer), the ship to tow (armed), a torpedo
                 bool has = false;
                 Vector3 target = Vector3.zero, targetVelocity = Vector3.zero;
                 float best = range * range;
-                // done with your ship (BurstAfterHit after first hitting it): torpedoes only; you in your suit are not
-                // under that limit
-                bool shipOff = !sSuitTarget && e.OutAt >= 0f && Time.time > e.OutAt;
-                if (flying && !shipOff && (shipCenter - from).sqrMagnitude <= best) { target = shipCenter; targetVelocity = shipVelocity; best = (shipCenter - from).sqrMagnitude; has = true; }
+                if (flying && (shipCenter - from).sqrMagnitude <= best) { target = shipCenter; targetVelocity = shipVelocity; best = (shipCenter - from).sqrMagnitude; has = true; }
+                // the ship to tow: a part of it in reach, picked at random and held a few seconds (its rounds walk over the
+                // hull); not once it is in the safe bubble round the bay
+                bool onSalvage = false;
+                if (salvage && salvageBox.SqrDistance(from) <= range * range)
+                {
+                    salvageInReach = true;
+                    if (e.Mark == null || Time.time >= e.MarkUntil || (e.Mark.position - from).sqrMagnitude > range * range)
+                    {
+                        e.Mark = TowTruck.PartWithin(from, range);
+                        e.MarkBody = e.Mark != null ? e.Mark.GetComponentInParent<Rigidbody>() : null;
+                        e.MarkUntil = Time.time + Random.Range(2f, 5f);
+                    }
+                    if (e.Mark != null && !(Plugin.EnemySafeZone.Value && InSafeZone(e.Mark.position)) && (e.Mark.position - from).sqrMagnitude < best)
+                    {
+                        target = e.Mark.position;
+                        targetVelocity = e.MarkBody != null ? e.MarkBody.GetPointVelocity(target) : Vector3.zero;
+                        best = (target - from).sqrMagnitude; has = true; onSalvage = true;
+                    }
+                }
+                else e.Mark = null;
                 bool torpedo = false;
                 foreach (var (t, v) in sTorpedoes)
                     if ((t - from).sqrMagnitude < best)
                     {
                         // a torpedo: led, where it will be when a round gets there
                         float flight = Mathf.Sqrt((t - from).sqrMagnitude) / MuzzleSpeed;
-                        target = t + v * flight; targetVelocity = v; best = (t - from).sqrMagnitude; has = true; torpedo = true;
+                        target = t + v * flight; targetVelocity = v; best = (t - from).sqrMagnitude; has = true; torpedo = true; onSalvage = false;
                     }
                 if (!has) { e.HasAim = false; e.Due = 0f; continue; }
-                e.TrackingYou = !torpedo;
+                e.TrackingYou = !torpedo && !onSalvage;
                 // the threat: how soon it would be on the turret at the speed it closes (ThreatSeconds of closing), or
-                // anything within CloseRange; a slow ship has to come close, a torpedo is a threat as soon as it is seen
+                // anything within CloseRange; a slow ship has to come close, a torpedo is a threat as soon as it is seen.
+                // The ship to tow is fired on wherever it is in reach.
                 float distance = Mathf.Sqrt(best);
                 float closing = distance > 1e-3f ? -Vector3.Dot(targetVelocity - own, (target - from) / distance) : 0f;
-                bool threat = distance <= Mathf.Max(!torpedo && sSuitTarget ? suitClose : close, closing * threatSeconds);
+                bool threat = onSalvage || distance <= Mathf.Max(!torpedo && sSuitTarget ? suitClose : close, closing * threatSeconds);
                 // the spread: tight on a target holding its bearing, wide on one crossing (its speed across the line of
                 // fire, ScatterMin degrees at rest up to ScatterMax at ScatterSpeed)
                 if (distance > 1e-3f)
@@ -537,6 +734,8 @@ namespace TheExpanse
                 // where it thinks the target is: catching up slowly on your ship (poor tracking), quickly on a torpedo
                 float lag = Mathf.Max(0f, torpedo ? Plugin.EnemyTorpedoLag.Value : Plugin.EnemyShipLag.Value);
                 e.AimAt = e.HasAim && lag > 0f ? Vector3.Lerp(e.AimAt, target, Mathf.Clamp01(dt / lag)) : target;
+                // a new target: a moment to react (each its own), so turrets taking it up together don't fire as one
+                if (!e.HasAim) e.HoldUntil = Mathf.Max(e.HoldUntil, Time.time + Random.Range(0.3f, 3f));
                 e.HasAim = true;
                 Turn(e, dt);
                 // fire: only on a threat, on target, and not in its overheat hold (bursts of BurstSeconds, then
@@ -550,20 +749,30 @@ namespace TheExpanse
                     continue;
                 }
                 e.Burst += dt;
-                if (e.Burst >= Mathf.Max(0.2f, Plugin.EnemyBurstSeconds.Value)) { e.Burst = 0f; e.HoldUntil = Time.time + Mathf.Max(0f, Plugin.EnemyHoldSeconds.Value); }
-                if (sSuitTarget && !torpedo && !e.FiredAtYou)
+                // bursts and holds each a little different (half again either way), so they drift out of step
+                if (e.BurstLength <= 0f) e.BurstLength = Mathf.Max(0.2f, Plugin.EnemyBurstSeconds.Value) * Random.Range(0.5f, 1.5f);
+                if (e.Burst >= e.BurstLength)
+                {
+                    e.Burst = 0f;
+                    e.BurstLength = 0f;
+                    e.HoldUntil = Time.time + Mathf.Max(0f, Plugin.EnemyHoldSeconds.Value) * Random.Range(0.5f, 1.6f);
+                }
+                if (sSuitTarget && !torpedo && !onSalvage && !e.FiredAtYou)
                 {
                     e.FiredAtYou = true;
                     Plugin.Log.LogInfo($"[Enemies] '{e.Name}' firing at you in your suit at {distance:0} m (spread {e.Spread:0.#} deg).");
                 }
-                e.Due += dt * Mathf.Max(0.5f, Plugin.EnemyFireRate.Value);
+                e.Due += dt * Mathf.Max(0.5f, Plugin.EnemyFireRate.Value) * e.RateScale;
                 while (e.Due >= 1f) { e.Due -= 1f; Fire(e); }
                 if (e.B.Spinner != null) e.B.Spinner.Rotate(0f, 0f, 1500f * dt, Space.Self);
             }
+            // armed, out in space, and no turret left in reach of it (the ambush destroyed, or none laid): its beacon goes
+            // out anyway, so it can still be found
+            if (salvage && sHunt && !sBeacon && !salvageInReach) Beacon("no turret in reach of it");
             Tracked = Firing = 0;
             foreach (var e in sEnemies)
             {
-                if (e.Dead || e.B.Root == null || !e.B.Root.gameObject.activeInHierarchy) continue;
+                if (e.Dead || !e.Revealed || e.B.Root == null || !e.B.Root.gameObject.activeInHierarchy) continue;
                 if (e.TrackingYou) Tracked++;
                 if (IsFiring(e)) Firing++;
             }
@@ -649,6 +858,11 @@ namespace TheExpanse
             var dir = (forward + off).normalized;
             sRounds.Add(new Round { Position = muzzle, Velocity = dir * MuzzleSpeed, Owner = e, Tracer = TakeTracer() });
             e.FiredAt = Time.time;
+            if (!e.Revealed)
+            {
+                e.Revealed = true;
+                Plugin.Log.LogInfo($"[Enemies] '{e.Name}' opened fire: marked on the HUD.");
+            }
         }
 
         static void Fly(float dt)
@@ -702,13 +916,98 @@ namespace TheExpanse
             if (part == null || !FlightModel.IsShipPart(part)) return;
             ShipHits++;
             NoteHit(part);
-            try { ReactorFire.HeatPart(part, Mathf.Max(0f, Plugin.EnemyDamagePerRound.Value)); }
+            try { DamagePart(part, hit.collider, r.Velocity); }
             catch (System.Exception ex) { Plugin.Log.LogWarning("[Enemies] hit damage failed: " + ex.Message); }
-            WeaponSounds.ShipHit();
-            if (r.Owner.OutAt < 0f)
+            // a towing game: the game's ship is the ship to tow (you fly the truck): its distress beacon goes out
+            if (TowSpawn.Active) Beacon($"'{r.Owner.Name}' hit '{part.name}'");
+            else WeaponSounds.ShipHit();
+        }
+
+        // ---- what a round does to a part of the game's ship -----------------------------------------------------
+        // A part with integrity of its own: PartDamagePercent of its full integrity, as heat (it lasts 100 / that rounds,
+        // whatever its size: a 30-integrity antenna as long as a 500-integrity tank). Plain hull or structure (no integrity):
+        // its rounds counted, and at HullHits (scaled by its size) it is blown off: marked destroyed the game's way (its
+        // value lost), its joints broken, pushed away with a small blast.
+
+        static readonly Dictionary<StructurePart, int> sHullHits = new Dictionary<StructurePart, int>();
+        static readonly HashSet<StructurePart> sHullGone = new HashSet<StructurePart>();      // blown off already: no more counting
+        sealed class Broken { internal StructurePart Part = null!; internal Entity Entity; internal Vector3 Away; internal int Frames; }
+        static readonly List<Broken> sBroken = new List<Broken>();
+        static int sHullBroken;
+
+        static void DamagePart(StructurePart part, Collider collider, Vector3 incoming)
+        {
+            var world = World.DefaultGameObjectInjectionWorld;
+            if (world == null) return;
+            var em = world.EntityManager;
+            var vitality = part.VitalityController;
+            var entity = vitality != null && vitality.EntityBlueprintComponent != null ? vitality.EntityBlueprintComponent.Entity : Entity.Null;
+            if (entity != Entity.Null && em.Exists(entity) && em.HasComponent<ObjectIntegrityComponent>(entity))
             {
-                r.Owner.OutAt = Time.time + Mathf.Max(0f, Plugin.EnemyBurstAfterHit.Value);
-                Plugin.Log.LogInfo($"[Enemies] '{r.Owner.Name}' hit your ship ('{part.name}'): {Plugin.EnemyBurstAfterHit.Value:0.#} s of fire left.");
+                var oi = em.GetComponentData<ObjectIntegrityComponent>(entity);
+                ShipDamage.Track(part, oi.Current);         // on the HUD's damage list, if its scan missed it
+                float pct = Mathf.Clamp(Plugin.EnemyPartDamage.Value, 0f, 100f) / 100f;
+                if (oi.Max > oi.Min && pct > 0f) ReactorFire.HeatPart(part, (oi.Max - oi.Min) * pct);
+                return;
+            }
+            float baseHits = Mathf.Max(0f, Plugin.EnemyHullHits.Value);
+            if (baseHits <= 0f) return;
+            int need = Mathf.Max(1, Mathf.RoundToInt(baseHits * Mathf.Clamp(collider.bounds.size.magnitude / 4f, 0.5f, 4f)));
+            if (sHullGone.Contains(part)) return;
+            sHullHits.TryGetValue(part, out int n);
+            if (++n < need) { sHullHits[part] = n; return; }
+            sHullHits.Remove(part);
+            sHullGone.Add(part);
+            BreakHull(part, em, collider.bounds.center, incoming, need);
+        }
+
+        static void BreakHull(StructurePart part, EntityManager em, Vector3 at, Vector3 incoming, int took)
+        {
+            var e = part.Entity;
+            if (e == Entity.Null || !em.Exists(e) || em.HasComponent<PendingDestruction>(e)) return;
+            using (var commands = new EntityCommandBuffer(Unity.Collections.Allocator.TempJob))
+            {
+                SalvageableUtility.MarkStructurePartAsDestroyed(commands, em, e, SalvagedBy.Other);
+                Main.EventSystem.Post(RemoveHierarchyJointsEvent.GetEvent(part, commands));
+                commands.Playback(em);
+            }
+            sHullBroken++;
+            ShipDamage.Lost(part);
+            StationDamage.Boom(at, 0.5f);
+            WeaponSounds.ShipPartDestroyed();
+            sBroken.Add(new Broken { Part = part, Entity = e, Away = incoming.normalized });
+            Plugin.Log.LogInfo($"[Enemies] hull '{part.name}' blown off after {took} round(s) ({sHullBroken} this level).");
+        }
+
+        // a few frames on, once the piece has a body of its own: pushed on along the rounds' way; the first few logged a
+        // second later (still there? its own body? held still?), to see what the game made of it
+        static void PushBroken()
+        {
+            for (int i = sBroken.Count - 1; i >= 0; i--)
+            {
+                var b = sBroken[i];
+                if (b.Part == null) { sBroken.RemoveAt(i); continue; }
+                b.Frames++;
+                if (b.Frames == 4)
+                {
+                    var body = b.Part.GetComponentInParent<Rigidbody>();
+                    // only a body that carries little more than this piece (not the ship it hung on)
+                    if (body != null && body.GetComponentsInChildren<StructurePart>().Length <= 4)
+                    {
+                        if (body.isKinematic) body.isKinematic = false;
+                        body.velocity += (b.Away + Random.insideUnitSphere * 0.5f).normalized * 2.5f;
+                        body.angularVelocity = Random.insideUnitSphere * 0.8f;
+                    }
+                }
+                if (b.Frames < 60) continue;
+                sBroken.RemoveAt(i);
+                if (sHullBroken > 5) continue;
+                var world = World.DefaultGameObjectInjectionWorld;
+                var em = world != null ? world.EntityManager : default;
+                bool exists = world != null && em.Exists(b.Entity);
+                var rb = b.Part.GetComponentInParent<Rigidbody>();
+                Plugin.Log.LogInfo($"[Enemies]   hull '{b.Part.name}' a second on: entity {(exists ? (em.HasComponent<PendingDestruction>(b.Entity) ? "being destroyed" : "kept") : "gone")}, " +
+                                   $"body {(rb != null ? $"'{rb.name}' {(rb.isKinematic ? "held still" : "free")} at {rb.velocity.magnitude:0.0} m/s, {rb.GetComponentsInChildren<StructurePart>().Length} part(s)" : "none")}.");
             }
         }
 
@@ -753,7 +1052,7 @@ namespace TheExpanse
                     }
                     else state = "a vitality controller but no integrity";
                 }
-                Plugin.Log.LogInfo($"[Enemies] hit #{n + 1} on a '{kind}' ('{part.name}'): {state}; {Plugin.EnemyDamagePerRound.Value:0.#} heat damage.");
+                Plugin.Log.LogInfo($"[Enemies] hit #{n + 1} on a '{kind}' ('{part.name}'): {state}; {Plugin.EnemyPartDamage.Value:0.#} % of its integrity a round, or {Plugin.EnemyHullHits.Value:0} rounds to blow off hull.");
             }
             catch (System.Exception ex) { Plugin.Log.LogWarning("[Enemies] hit log: " + ex.Message); }
         }

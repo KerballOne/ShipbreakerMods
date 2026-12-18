@@ -122,8 +122,8 @@ namespace TheExpanse
             if (key != sKeyLabel)
             {
                 sKeyLabel = key;
-                sLabel.text = locked ? "<color=#999999>Towing  <size=70%>(this ship, as taken)</size></color>"
-                                     : $"Towing  <size=70%><color=#999999>[{key}]</color></size>";
+                sLabel.text = locked ? "<color=#999999>Combat Recovery  <size=70%>(this ship, as taken)</size></color>"
+                                     : $"Combat Recovery  <size=70%><color=#999999>[{key}]</color></size>";
                 float width = sLabel.GetPreferredValues(sLabel.text).x;
                 ((RectTransform)sLabel.transform).sizeDelta = new Vector2(width, Height);
                 rootRect.sizeDelta = new Vector2(BoxSize + LabelGap + width, Height);

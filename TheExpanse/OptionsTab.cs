@@ -74,8 +74,12 @@ namespace TheExpanse
             new Setting("DEMO CHARGES", "Magnetic Mine Repulsion", Plugin.DemoChargeRepulsion, true, 0f, 2f, 1f)
                 { Labels = new[] { "OFF", "POWERED", "ON" } },
             new Setting("ENEMIES", "Enemy Turrets", Plugin.EnemiesEnabled),
-            new Setting("ENEMIES", "Player Damage", Plugin.EnemyPlayerDamageOn) { ActiveWhen = () => Plugin.EnemiesEnabled.Value },
-            new Setting("ENEMIES", "Damage per Round", Plugin.EnemyDamagePerRound, true, 0f, 100f, 5f)
+            new Setting("ENEMIES", "Fire on Player", Plugin.EnemyFireOnPlayer) { ActiveWhen = () => Plugin.EnemiesEnabled.Value },
+            new Setting("ENEMIES", "Player Damage", Plugin.EnemyPlayerDamageOn) { ActiveWhen = () => Plugin.EnemiesEnabled.Value && Plugin.EnemyFireOnPlayer.Value },
+            new Setting("ENEMIES", "Salvage Ambush", Plugin.EnemySalvageAmbush) { ActiveWhen = () => Plugin.EnemiesEnabled.Value },
+            new Setting("ENEMIES", "Part Damage % per Round", Plugin.EnemyPartDamage, true, 0f, 50f, 1f)
+                { ZeroLabel = "OFF", ActiveWhen = () => Plugin.EnemiesEnabled.Value },
+            new Setting("ENEMIES", "Hull Hits to Break", Plugin.EnemyHullHits, true, 0f, 200f, 5f)
                 { ZeroLabel = "OFF", ActiveWhen = () => Plugin.EnemiesEnabled.Value },
             new Setting("LIVE REACTOR", "Live Reactor", Plugin.ReactorControl),
             new Setting("LIVE REACTOR", "Escalate Seconds", Plugin.ReactorEscalateSeconds, true, 5f, 120f, 5f)

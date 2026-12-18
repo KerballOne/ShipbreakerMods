@@ -156,8 +156,11 @@ namespace TheExpanse
         internal static ConfigEntry<bool> StationLootCopies = null!, StationScannerMarkers = null!;
         internal static ConfigEntry<string> StationExtraTargets = null!;
         internal static ConfigEntry<bool> EnemiesEnabled = null!;
-        internal static ConfigEntry<float> EnemyRange = null!, EnemyCloseRange = null!, EnemySuitCloseRange = null!, EnemyStationStandoff = null!, EnemyStationSpacing = null!, EnemyThreatSeconds = null!, EnemyBurstSeconds = null!, EnemyHoldSeconds = null!, EnemySize = null!, EnemyTurnRate = null!, EnemyScatter = null!, EnemyScatterMax = null!, EnemyScatterSpeed = null!, EnemyPlayerDamage = null!, EnemyFireRate = null!, EnemyDamagePerRound = null!, EnemyBurstAfterHit = null!, EnemySafeRadius = null!;
-        internal static ConfigEntry<bool> EnemySafeZone = null!, EnemyPlayerDamageOn = null!;
+        internal static ConfigEntry<float> EnemyRange = null!, EnemyCloseRange = null!, EnemySuitCloseRange = null!, EnemyStationStandoff = null!, EnemyStationSpacing = null!, EnemyThreatSeconds = null!, EnemyBurstSeconds = null!, EnemyHoldSeconds = null!, EnemySize = null!, EnemyTurnRate = null!, EnemyScatter = null!, EnemyScatterMax = null!, EnemyScatterSpeed = null!, EnemyPlayerDamage = null!, EnemyFireRate = null!, EnemyPartDamage = null!, EnemyHullHits = null!, EnemySafeRadius = null!, EnemyArmDistance = null!, EnemyAmbushDistance = null!;
+        internal static ConfigEntry<bool> EnemySafeZone = null!, EnemyPlayerDamageOn = null!, EnemyFireOnPlayer = null!, EnemySalvageAmbush = null!, EnemySignalHint = null!;
+        internal static ConfigEntry<float> EnemySignalError = null!;
+        internal static ConfigEntry<int> EnemyAmbushTurrets = null!, EnemyAmbushStart = null!;
+        internal static ConfigEntry<float> EnemyAmbushEscalate = null!;
         internal static ConfigEntry<int> EnemyStationTurrets = null!, EnemyPolarisTurrets = null!, EnemyShipTurrets = null!;
         internal static ConfigEntry<float> EnemyMinShipSize = null!, EnemyTorpedoDelay = null!, EnemyShipLag = null!, EnemyTorpedoLag = null!;
         internal static ConfigEntry<string> WeaponsTorpedoHatchPin = null!;
@@ -574,7 +577,7 @@ namespace TheExpanse
             WeaponsRailGunBlastSize = Config.Bind("Weapons", "RailGunBlastSize", 0.005f,
                 "Rail gun: the size of the blast at the muzzle (the rail gate's own flash, which goes off first), as a share of the gate's.");
             EnemiesEnabled = Config.Bind("Weapons - Enemy", "Turrets", true,
-                "Small enemy PDC turrets float around the salvage stations and the Polaris. One hit destroys one (it may spill loot). They fire at your ship and your torpedoes in flight.");
+                "Small enemy PDC turrets float around the salvage stations and the Polaris. One hit destroys one (it may spill loot). They fire at the ship to tow and at your torpedoes in flight (and at you, with FireOnPlayer). Each is marked on the HUD once it has opened fire.");
             EnemyRange = Config.Bind("Weapons - Enemy", "TrackingRange", 1800f,
                 "How far the enemy turrets see, in meters: within it they turn to follow your ship (or a torpedo), but fire only on a threat (CloseRange, ThreatSeconds).");
             EnemyCloseRange = Config.Bind("Weapons - Enemy", "CloseRange", 800f,
@@ -584,7 +587,8 @@ namespace TheExpanse
             EnemyThreatSeconds = Config.Bind("Weapons - Enemy", "ThreatSeconds", 10f,
                 "Threat detection: farther out, a target is fired on when it would reach the turret within this many seconds at the speed it closes on it (a ship coming at 50 m/s from 500 m; a torpedo as soon as it is seen). 0 = CloseRange only.");
             EnemyBurstSeconds = Config.Bind("Weapons - Enemy", "BurstSeconds", 4f, "Overheat protection: an enemy turret fires bursts this many seconds long...");
-            EnemyHoldSeconds = Config.Bind("Weapons - Enemy", "HoldSeconds", 3f, "...then holds its fire this many seconds to cool down.");
+            EnemyHoldSeconds = Config.Bind("Weapons - Enemy", "HoldSeconds", 8f, "...then holds its fire this many seconds to cool down (each turret its own, half again either way).");
+            if (UnityEngine.Mathf.Approximately(EnemyHoldSeconds.Value, 3f)) EnemyHoldSeconds.Value = 8f;   // the old default
             EnemyStationTurrets = Config.Bind("Weapons - Enemy", "StationTurrets", 4, "Turrets at each salvage station: a ring (a diamond for 4) floating off its face toward the work bay, facing it.");
             EnemyStationStandoff = Config.Bind("Weapons - Enemy", "StationStandoff", 40f, "How far a station's ring of turrets floats off its face toward the bay, in meters.");
             EnemyStationSpacing = Config.Bind("Weapons - Enemy", "StationSpacing", 25f, "The radius of a station's ring of turrets, in meters (a tight diamond for 4).");
@@ -602,10 +606,29 @@ namespace TheExpanse
             EnemyPlayerDamageOn = Config.Bind("Weapons - Enemy", "PlayerDamage", true, "Enemy turrets also fire at you in your suit (out of the seat; not in the safe zone). Their rounds hurt you through the game's own health, so you can die.");
             EnemyPlayerDamage = Config.Bind("Weapons - Enemy", "PlayerDamagePerRound", 4f, "With PlayerDamage on: how much of your full health each enemy round in you takes, in percent.");
             EnemyFireRate = Config.Bind("Weapons - Enemy", "FireRate", 10f, "Rounds a second from each enemy turret. Every round is a red tracer.");
-            EnemyDamagePerRound = Config.Bind("Weapons - Enemy", "DamagePerRound", 25f, "Heat damage each enemy round does to a part of your ship it hits (the game's own heat damage, as from fire).");
+            EnemyPartDamage = Config.Bind("Weapons - Enemy", "PartDamagePercent", 10f,
+                "An enemy round in a part with integrity of its own (systems, thrusters, tanks, panels: the parts that can break) takes this percent of its full integrity, as heat: it lasts 100 / this rounds. Hits the ship to tow, or the ship you fly. 0 = none.");
+            EnemyHullHits = Config.Bind("Weapons - Enemy", "HullHits", 10f,
+                "Rounds a piece of plain hull or structure (no integrity of its own) takes before it is blown off and lost as scrap: this many for a piece about 4 m across, half for small ones, up to 4 times for big ones. 0 = hull can't be damaged.");
+            if (UnityEngine.Mathf.Approximately(EnemyHullHits.Value, 40f)) EnemyHullHits.Value = 10f;   // a short-lived default
             EnemySafeZone = Config.Bind("Weapons - Enemy", "SafeZone", true, "Within SafeRadius of the work bay the enemy turrets hold their fire.");
             EnemySafeRadius = Config.Bind("Weapons - Enemy", "SafeRadius", 250f, "The safe bubble around the work bay, in meters (with SafeZone on).");
-            EnemyBurstAfterHit = Config.Bind("Weapons - Enemy", "BurstAfterHit", 120f, "Enemy ammunition is unlimited. A turret that has hit your ship keeps firing at it this many seconds more, then fires only at your torpedoes (short, like 5, for testing).");
+            EnemyFireOnPlayer = Config.Bind("Weapons - Enemy", "FireOnPlayer", false,
+                "Enemy turrets also fire on you: the ship you fly, and you in your suit (with PlayerDamage on). Off: they fire only at the ship to tow (in a towing game) and at your torpedoes in flight; a stray round can still hit you.");
+            EnemyArmDistance = Config.Bind("Weapons - Enemy", "ArmDistanceKm", 5f,
+                "Towing: the enemy turrets open fire on the ship to tow only once you have come this close to it, in km; then they keep at it. 0 = from the start.");
+            EnemySalvageAmbush = Config.Bind("Weapons - Enemy", "SalvageAmbush", true,
+                "Towing (the ship out in space): a few enemy turrets lie in wait around the ship to tow, and the ship is not marked on the HUD until it is first hit (its distress beacon).");
+            EnemySignalHint = Config.Bind("Weapons - Enemy", "SignalHint", true,
+                "With SalvageAmbush: until its distress beacon, the HUD shows the ship's faint signal: a wide ring roughly where it is (off by up to SignalErrorDegrees) and its distance to the nearest km.");
+            EnemySignalError = Config.Bind("Weapons - Enemy", "SignalErrorDegrees", 15f,
+                "How far off the faint signal may point, in degrees as seen from you (it wanders every 15 s). 0 = straight at the ship.");
+            EnemyAmbushTurrets = Config.Bind("Weapons - Enemy", "AmbushTurrets", 4, "With SalvageAmbush: the most turrets round the ship to tow (it escalates up to this).");
+            EnemyAmbushStart = Config.Bind("Weapons - Enemy", "AmbushStartTurrets", 1, "With SalvageAmbush: how many turrets lie in wait round the ship to tow at first.");
+            EnemyAmbushEscalate = Config.Bind("Weapons - Enemy", "AmbushEscalateSeconds", 120f,
+                "With SalvageAmbush: once they are armed, one more turret joins the ambush every this many seconds, up to AmbushTurrets (none while the ship is near the bay).");
+            EnemyAmbushDistance = Config.Bind("Weapons - Enemy", "AmbushDistance", 900f,
+                "With SalvageAmbush: how far the waiting turrets float off the ship to tow, in meters (from its outside; kept within TrackingRange).");
             StationDamageEnabled = Config.Bind("Stations", "Destructible", true,
                 "The nearby salvage stations (the small 3D bays around the work bay) can be shot apart: pieces break off and drift. Back at the next level load.");
             StationHealth = Config.Bind("Stations", "Health", 200f,
@@ -892,7 +915,7 @@ namespace TheExpanse
 
         // Settings that are no longer used are dropped from the settings file (BepInEx keeps unknown lines otherwise).
         static readonly string[] sRetired = { "Towing/GrapplerViewPoint2", "Towing/GrapplerViewPoint", "Towing/GrapplerViewPitch", "Towing/ShipGapMeters", "Towing/Side", "Towing/ArmsViewPoint", "Towing/ArmsViewPitch", "Towing/ScalpelSeconds", "Towing/SawSeconds", "Towing/SawRadius", "Towing/SeatPoint","Towing/SeatPoint2", "Towing/SeatPoint3","Towing/SeatOutMeters", "Towing/SitDistance", "Reactor/PulseSound", "Reactor/HapticDelay", "Reactor/HapticSeconds", "Reactor/BurnsParts", "Reactor/Damage",
-                                              "Reactor/SafeWindow", "Reactor/MinSafeSeconds", "Reactor/HandleTiming", "Reactor/PulsesPerLight", "Reactor/BurnInterval", "Reactor/EscalateMaxSeconds", "Reactor/EscalateMinSeconds", "Reactor/ResonanceHint", "Debug/FxGalleryKey", "Debug/FxGalleryBackKey", "Weapons/RailGunBeamScale", "Weapons/RailGunBlastScale", "Weapons/RailGunMuzzleBlast", "Weapons/RailGunBeamSize", "Weapons/TorpedoHatchHinge", "Stations/RailDamage", "Stations/LootValues", "Stations/ScannerGlow", "Stations/ScannerGlowRange", "Enemies/HeatPerRound", "Enemies/Turrets", "Enemies/Range", "Enemies/StationTurrets", "Enemies/PolarisTurrets", "Enemies/ShipTurrets", "Enemies/MinShipSize", "Enemies/TorpedoDelay", "Enemies/Size", "Enemies/TurnRate", "Enemies/Scatter", "Enemies/FireRate", "Enemies/DamagePerRound", "Enemies/SafeZone", "Enemies/SafeRadius", "Enemies/BurstAfterHit", "Weapons - Enemy/Range", "Weapons - Enemy/FireRange", "Weapons - Enemy/Scatter", "Weapons - Enemy/ScatterMeters" };
+                                              "Reactor/SafeWindow", "Reactor/MinSafeSeconds", "Reactor/HandleTiming", "Reactor/PulsesPerLight", "Reactor/BurnInterval", "Reactor/EscalateMaxSeconds", "Reactor/EscalateMinSeconds", "Reactor/ResonanceHint", "Debug/FxGalleryKey", "Debug/FxGalleryBackKey", "Weapons/RailGunBeamScale", "Weapons/RailGunBlastScale", "Weapons/RailGunMuzzleBlast", "Weapons/RailGunBeamSize", "Weapons/TorpedoHatchHinge", "Stations/RailDamage", "Stations/LootValues", "Stations/ScannerGlow", "Stations/ScannerGlowRange", "Enemies/HeatPerRound", "Enemies/Turrets", "Enemies/Range", "Enemies/StationTurrets", "Enemies/PolarisTurrets", "Enemies/ShipTurrets", "Enemies/MinShipSize", "Enemies/TorpedoDelay", "Enemies/Size", "Enemies/TurnRate", "Enemies/Scatter", "Enemies/FireRate", "Enemies/DamagePerRound", "Enemies/SafeZone", "Enemies/SafeRadius", "Enemies/BurstAfterHit", "Weapons - Enemy/Range", "Weapons - Enemy/FireRange", "Weapons - Enemy/Scatter", "Weapons - Enemy/ScatterMeters", "Weapons - Enemy/BurstAfterHit", "Weapons - Enemy/DamagePerRound" };
         private void RemoveRetiredSettings()
         {
             try

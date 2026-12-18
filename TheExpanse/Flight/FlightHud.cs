@@ -238,6 +238,7 @@ namespace TheExpanse
             sBubble = sPrograde = sRetrograde = sHoldIcon = null;
             sHome = sHomeArrow = null;
             sTows.Clear();
+            sSignal = null;
             sHomeText = null;
             sPromptIcon = null;
             sClock = null;
@@ -253,7 +254,8 @@ namespace TheExpanse
             bool chair = !FlightSeat.Seated && FlightSeat.NearChair;
             string loot = StationLoot.NearText;
             bool prompt = chair || loot.Length > 0;
-            bool toast = Time.unscaledTime < StationLoot.ToastUntil;
+            bool beacon = Time.unscaledTime < EnemyTurrets.ToastUntil;
+            bool toast = beacon || Time.unscaledTime < StationLoot.ToastUntil;
             bool markers = StationLoot.Any;
             string setup = ShipSetup.Status;
             // paused (the pause menu) or in a cutscene: nothing of it shown (the reticles and wheel copies are on it too)
@@ -274,7 +276,7 @@ namespace TheExpanse
             if (readout) ShowReadout();
             if (prompt) { ShowPrompt(); sPromptText!.text = chair ? "SIT AT THE CONTROLS" : loot; }
             sToast!.gameObject.SetActive(toast);
-            if (toast) sToast.text = StationLoot.Toast;
+            if (toast) sToast.text = beacon ? EnemyTurrets.Toast : StationLoot.Toast;
             ShowLootMarkers(markers);
             ShowEnemyMarkers();
             ShowThreat();
@@ -862,6 +864,7 @@ namespace TheExpanse
             sHomeText.fontStyle = FontStyles.Bold;
             // towing: the ship to tow (one marker per loose section, made as needed in ShowTow)
             sTows.Clear();
+            sSignal = null;
             // bottom middle: flip and burn
             sAutoText = Text("Auto", sReadout, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, Edge),
                              new Vector2(900f, 30f), 18f, TextAlignmentOptions.Bottom, Amber);
@@ -1095,11 +1098,75 @@ namespace TheExpanse
             ShowTow();
         }
 
+        // The hunt (SalvageAmbush, before the distress beacon): the ship's faint signal, only a rough way to it. A wide
+        // amber ring where the signal seems to come from (off the ship by up to SignalErrorDegrees, wandering) with the
+        // distance to the nearest km; on the screen's edge with an arrow when out of view.
+        static TowMark? sSignal;
+        static readonly Color SignalColor = new Color(1f, 0.8f, 0.35f, 0.6f);
+
+        static void ShowSignal(Camera? camera)
+        {
+            Vector3 at = Vector3.zero;
+            float km = 0f;
+            bool show = camera != null && TowTruck.Piloting && Pdc.View(out _, out _) && EnemyTurrets.Signal(out at, out km);
+            if (!show)
+            {
+                if (sSignal != null && sSignal.Rect.gameObject.activeSelf) sSignal.Rect.gameObject.SetActive(false);
+                return;
+            }
+            if (sSignal == null)
+            {
+                var go = new GameObject("Signal", typeof(RectTransform));
+                go.transform.SetParent(sReadout, false);
+                var rect = (RectTransform)go.transform;
+                rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+                rect.sizeDelta = new Vector2(90f, 90f);
+                Marker(rect, "ring", 90f, SignalColor, Vector2.zero);
+                sSignal = new TowMark { Rect = rect, Arrow = Marker(rect, "arrow", 18f, SignalColor, Vector2.zero) };
+                sSignal.Text = Text("SignalText", rect, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -2f),
+                                    new Vector2(420f, 46f), 16f, TextAlignmentOptions.Top, SignalColor);
+                sSignal.Text.fontStyle = FontStyles.Bold;
+            }
+            if (!sSignal.Rect.gameObject.activeSelf) sSignal.Rect.gameObject.SetActive(true);
+            Pdc.View(out var eye, out var view);
+            var size = ((RectTransform)sCanvas!.transform).rect.size;
+            float half = size.y * 0.5f;
+            float tanV = Mathf.Tan(FlightCamera.ViewFov(camera!) * 0.5f * Mathf.Deg2Rad);
+            float hw = size.x * 0.5f - HomeMargin, hh = half - HomeMargin;
+            var local = Quaternion.Inverse(view) * (at - eye);
+            Vector2 place = Vector2.zero, direction;
+            bool onScreen = false;
+            if (local.z > 0.01f)
+            {
+                place = new Vector2(local.x / local.z, local.y / local.z) / tanV * half;
+                onScreen = Mathf.Abs(place.x) <= hw && Mathf.Abs(place.y) <= hh;
+                direction = place;
+            }
+            else
+            {
+                direction = new Vector2(local.x, local.y);
+                if (direction.sqrMagnitude < 1e-6f) direction = Vector2.down;
+            }
+            if (!onScreen)
+            {
+                var d = direction.normalized;
+                float t = Mathf.Min(Mathf.Abs(d.x) > 1e-4f ? hw / Mathf.Abs(d.x) : float.MaxValue, Mathf.Abs(d.y) > 1e-4f ? hh / Mathf.Abs(d.y) : float.MaxValue);
+                place = d * t;
+                sSignal.Arrow.anchoredPosition = d * 52f;
+                sSignal.Arrow.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);
+            }
+            sSignal.Arrow.gameObject.SetActive(!onScreen);
+            sSignal.Rect.anchoredPosition = place;
+            sSignal.Text.text = km >= 1f ? $"FAINT SIGNAL\n~{km:0} km" : "FAINT SIGNAL\n< 1 km";
+        }
+
         static void ShowTow()
         {
             if (sReadout == null) return;
-            bool show = TowTruck.Piloting && TowTruck.TryTarget(out _);
             var camera = Camera.main;
+            ShowSignal(camera);
+            // with SalvageAmbush: not until its distress beacon (its first hit)
+            bool show = TowTruck.Piloting && TowTruck.TryTarget(out _) && EnemyTurrets.ShipMarked;
             show &= camera != null && Pdc.View(out _, out _);
             int count = show ? TowTruck.Sections.Count : 0;
             while (sTows.Count < count) sTows.Add(NewTowMark());

@@ -2,6 +2,16 @@ Changelog for the TheExpanse page on NexusMods. One block per version: the first
 enter, the lines under it are the changelog lines.
 
 
+1.0.1
+The Towing checkbox (ship selection screen and job board) is now called Combat Recovery.
+The hunt (towing): the ship to tow is no longer marked on the HUD, only its faint signal: a wide amber ring roughly its way (up to 15 degrees off) with its distance to the nearest km. Follow it; once you come within 5 km the enemy turrets open fire on it, its distress beacon goes out and it is marked from then on. One turret lies in wait about 900 m from it, and once they open fire another joins every 2 minutes, up to four ([Weapons - Enemy] SalvageAmbush, AmbushStartTurrets, AmbushTurrets, AmbushEscalateSeconds, AmbushDistance, ArmDistanceKm).
+Enemy turrets no longer fire on you by default, only on the ship to tow and on your torpedoes. Fire on Player in the options (FireOnPlayer) brings back the old behaviour.
+Enemy turrets keep firing: they no longer stop 2 minutes after a hit (BurstAfterHit removed).
+Enemy rounds wear parts down instead of one-shotting them: a part with integrity loses 10 % a round (PartDamagePercent), so valuable systems no longer die to a single hit. Plain hull can now be shot away: about 10 rounds blow off a 4 m piece (HullHits), lost as scrap. DamagePerRound is gone.
+Enemy turrets fire out of step: each has its own burst length, hold, fire rate and reaction time. Their cooldown between bursts is longer: about 8 seconds (HoldSeconds; a setting left at the old 3 is raised).
+Towing: the HUD damage list is the ship to tow's, titled with its model (MACKEREL DAMAGE). It covers every part of it, including pieces already cut loose and hull blown off by the turrets, and parts salvaged in the bay no longer count as lost. Destroyed parts drift off at the ship's own speed, not the truck's.
+An enemy turret is marked on the HUD only once it has opened fire.
+
 1.0.0
 New option Magnetic Mine Repulsion (EXPANSE tab, [DemoCharges] in the settings file): demo charges stick where the game refused them. Where neighbouring parts overlap the spot the charge no longer shows red, and on curved or oddly shaped panels a charge that would come loose is held on its part and moves with it.
 Magnetic Mine Repulsion: On as the game has it, Off always sticks, Powered (the default) as the game has it while the ship has main power (a generator running, or the reactor's electricity on ships without generators) and always sticks once it is lost.

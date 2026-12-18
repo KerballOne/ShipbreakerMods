@@ -21,6 +21,7 @@ namespace TheExpanse
             internal float Share = 1f;          // integrity left, 0..1
             internal bool Destroyed;
             internal float ChangedAt;
+            internal Vector3 LastAt;            // where it was last seen (a part gone in the bay was salvaged, not lost)
         }
 
         const int PerFrame = 300, Lines = 8;
@@ -38,17 +39,56 @@ namespace TheExpanse
             sNext = 0;
             sShown = "";
             sTorn.Clear();
+            sBay = null;
+            sTracked = 0;
         }
 
-        // From WeaponMounts' scan of the ship (the first sit, and after a rescan): its main-structure parts.
+        // From WeaponMounts' scan of the ship (the first sit, and after a rescan): its main-structure parts; in a towing
+        // game (the game's ship is the ship to tow) every part of it, wherever it hangs.
         internal static void Note(List<StructurePart> shipParts)
         {
             foreach (var part in shipParts)
             {
-                if (part == null || !sKnown.Add(part) || !FlightModel.IsMainShipPart(part)) continue;
-                sEntries.Add(new Entry { Part = part, Entity = part.Entity, Max = -1f });
+                if (part == null || !sKnown.Add(part) || (!TowSpawn.Active && !FlightModel.IsMainShipPart(part))) continue;
+                sEntries.Add(new Entry { Part = part, Entity = part.Entity, Max = -1f, LastAt = part.transform.position });
             }
         }
+
+        // A part of the game's ship an enemy round is about to hit: listed from now on if the ship's scan missed it (the
+        // scan on the first sit does not find every part of a ship kilometers away), its integrity before the hit as
+        // its whole.
+        internal static void Track(StructurePart part, float before)
+        {
+            if (part == null || !sKnown.Add(part)) return;
+            var e = new Entry { Part = part, Entity = part.Entity, Max = before > 0f ? before : -1f, LastAt = part.transform.position };
+            if (e.Max > 0f) NameOf(e);
+            sEntries.Add(e);
+            sTracked++;
+            if (sTracked <= 5 || sTracked % 50 == 0) Plugin.Log.LogInfo($"[Damage] '{part.name}' listed when first hit (the scan missed it; {sTracked} so far).");
+        }
+
+        static int sTracked;
+
+        // A part blown off by the enemy turrets (plain hull: no integrity for the list to watch): listed as lost.
+        internal static void Lost(StructurePart part)
+        {
+            if (part == null) return;
+            var e = sEntries.Find(x => x.Part == part);
+            if (e == null)
+            {
+                sKnown.Add(part);
+                sEntries.Add(e = new Entry { Part = part, Entity = part.Entity, Max = -1f });
+            }
+            if (e.Destroyed) return;
+            e.Destroyed = true;
+            e.Share = 0f;
+            e.ChangedAt = Time.unscaledTime;
+            NameOf(e);
+            Build();
+        }
+
+        // The list's title: the ship to tow's model in a towing game ("MACKEREL DAMAGE"), else DAMAGE (your ship).
+        static string Title => TowSpawn.Active && TowSpawn.ShipModel.Length > 0 ? $"{TowSpawn.ShipModel.ToUpperInvariant()} DAMAGE" : "DAMAGE";
 
         // The list for the HUD (rich text, colored): empty when nothing is damaged.
         internal static string Text => sShown;
@@ -68,6 +108,10 @@ namespace TheExpanse
                 var e = sEntries[sNext++];
                 if (e.Destroyed) continue;
                 bool gone = e.Part == null || e.Entity == Entity.Null || !em.Exists(e.Entity) || em.HasComponent<PendingDestruction>(e.Entity);
+                if (!gone) e.LastAt = e.Part!.transform.position;
+                // towing: a part gone into the bay's furnace, processor or barge was salvaged, not lost (by the game's
+                // own mark when it is still there to ask, else by where it was last seen)
+                if (gone && TowSpawn.Active && (SalvagedMark(em, e.Entity) || InBay(e.LastAt))) { e.Destroyed = true; continue; }
                 if (!gone && em.HasComponent<ObjectIntegrityComponent>(e.Entity))
                 {
                     var integrity = em.GetComponentData<ObjectIntegrityComponent>(e.Entity);
@@ -138,12 +182,29 @@ namespace TheExpanse
                 sTorn.RemoveAt(i);
                 var body = t.Part.GetComponentInParent<Rigidbody>();
                 if (body == null || body.isKinematic) continue;
-                var middle = FlightModel.Frame != null ? FlightModel.Frame.position : body.worldCenterOfMass;
+                // towing: the ship to tow is not the one you fly: away from its middle, on top of the piece's own motion
+                var towBox = default(Bounds);
+                bool tow = TowSpawn.Active && TowTruck.TryTarget(out towBox);
+                var middle = tow ? towBox.center : FlightModel.Frame != null ? FlightModel.Frame.position : body.worldCenterOfMass;
                 var away = body.worldCenterOfMass - middle;
                 away = away.sqrMagnitude > 1e-4f ? away.normalized : Random.onUnitSphere;
-                body.velocity = FlightModel.PointVelocity(body.worldCenterOfMass) + away * TearSpeed;
+                body.velocity = (tow ? body.velocity : FlightModel.PointVelocity(body.worldCenterOfMass)) + away * TearSpeed;
                 body.angularVelocity = Random.insideUnitSphere * 0.6f;
             }
+        }
+
+        static bool SalvagedMark(EntityManager em, Entity e)
+            => e != Entity.Null && em.Exists(e) && em.HasComponent<Salvaged>(e)
+               && em.GetComponentData<Salvaged>(e).SalvagedBy != SalvagedBy.Other;     // Other: blown off by the turrets
+
+        static Transform? sBay;
+
+        static bool InBay(Vector3 at)
+        {
+            if (sBay == null) sBay = SceneLookup.Root(BackgroundConstants.BayRootObjectName);
+            var bay = sBay != null ? sBay.position : Vector3.zero;
+            float r = Mathf.Max(250f, Plugin.EnemySafeRadius.Value);
+            return (at - bay).sqrMagnitude <= r * r;
         }
 
         static void NameOf(Entry e)
@@ -175,7 +236,7 @@ namespace TheExpanse
             int destroyed = 0;
             foreach (var e in listed) if (e.Destroyed) destroyed++;
             sText.Clear();
-            sText.Append($"DAMAGE  {listed.Count - destroyed} HIT, {destroyed} LOST\n");
+            sText.Append($"{Title}  {listed.Count - destroyed} HIT, {destroyed} LOST\n");
             // one line a part name, at the place of its newest change: how many, their integrity averaged (a destroyed
             // one counts as 0), and how many of them are lost ("FUEL TANK x6  40%  2 LOST"); all lost: DESTROYED
             var lines = new List<string>();

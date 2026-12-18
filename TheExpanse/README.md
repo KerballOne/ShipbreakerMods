@@ -122,17 +122,19 @@ The Polaris and the ships at the village can be shot apart too. On the Polaris o
 
 The stations are back at the next level load. Tunable in **[Stations]**.
 
-**Enemy turrets.** Small PDC turrets (dark, with a red slot) defend the targets: four in a tight diamond floating off each salvage station's face toward the bay, eight on the Polaris's hull like a battleship's (three along each side, one on top, one under, flying with it), and one on each big village ship. One hit of anything destroys one, and it may spill loot.
+**Enemy turrets.** Small PDC turrets (dark, with a red slot) defend the targets: four in a tight diamond floating off each salvage station's face toward the bay, eight on the Polaris's hull like a battleship's (three along each side, one on top, one under, flying with it), and one on each big village ship. In a towing game one more lies in wait about 900 m from the ship to tow, and once they open fire another joins every 2 minutes, up to four. One hit of anything destroys one, and it may spill loot.
 
-- They track your ship, or your torpedoes, within 1.8 km and fire on a threat: anything within 800 m (300 m for you in your suit), or something closing fast enough to reach them within 10 seconds. A torpedo is fair game 5 seconds after launch; they lead it.
-- Their aim is poor: they lag behind your ship, and their rounds scatter 1 degree on a target coming straight in, up to 10 degrees on one crossing fast, most near the middle. They fire in 4-second bursts with 3-second holds to cool, and stop firing at your ship 2 minutes after first hitting it (torpedoes and you in your suit stay fair game).
-- Each round heats the part of your ship it hits; a destroyed part is torn off and drifts away. In your suit (Player Damage, on by default) each round takes 4 % of your health, with a red flash, sparks, a body impact and a grunt.
+- They fire on the ship to tow and on your torpedoes within 1.8 km, not on you (**Fire on Player** in Options turns that on). They open up on the ship to tow only once you have come within 5 km of it, and from then on they keep at it.
+- With **Fire on Player** they also track your ship within 1.8 km and fire on a threat: anything within 800 m (300 m for you in your suit), or something closing fast enough to reach them within 10 seconds. A torpedo is fair game 5 seconds after launch; they lead it.
+- Their aim is poor: they lag behind your ship, and their rounds scatter 1 degree on a target coming straight in, up to 10 degrees on one crossing fast, most near the middle. They fire in bursts of about 4 seconds with holds of about 8 to cool, each turret on its own rhythm (bursts, holds and fire rate vary, and each takes a moment to react to a new target). Ammunition is unlimited.
+- On the ship to tow (or your own): a part with integrity of its own (systems, thrusters, tanks, panels) loses 10 % of its integrity a round, so it lasts 10 rounds whatever it is; plain hull and structure take 10 rounds for a piece about 4 m across (5 for small pieces, up to 40 for big ones), then it is blown off and lost as scrap. A destroyed part is torn off and drifts away. In your suit (Player Damage, on by default) each round takes 4 % of your health, with a red flash, sparks, a body impact and a grunt.
 - Within 250 m of the work bay you are safe.
-- On the HUD: a red hexagon on each, dim while idle, solid while its gun is on you, blinking while it fires, its distance bright once you are inside its close range; a line over the damage list, `ENEMY TURRETS: 3 TRACKED | 1 FIRING`, or a green `SAFE ZONE`.
+- On the HUD: a red hexagon on each once it has opened fire, dim while idle, solid while its gun is on you, blinking while it fires, its distance bright once you are inside its close range; a line over the damage list, `ENEMY TURRETS: 3 TRACKED | 1 FIRING`, or a green `SAFE ZONE`.
+- **The hunt** (towing, **Salvage Ambush** on by default): the ship to tow is not marked on the HUD, only its faint signal: a wide amber ring roughly where it is (up to 15 degrees off, wandering) with its distance to the nearest km. Follow it; once you are within 5 km the ambush opens fire on it, its distress beacon goes out (`DISTRESS BEACON: <SHIP> UNDER FIRE`) and from then on it is marked, along with every turret firing on it. Get it out of their reach before it is cooked.
 
-**Damage list.** Top left on the HUD: your ship's parts that are damaged or lost, newest first, one line per part name with their average integrity and how many are lost.
+**Damage list.** Top left on the HUD: your ship's parts that are damaged or lost, newest first, one line per part name with their average integrity and how many are lost. In a towing game it is the ship to tow's, titled with its model (`MACKEREL DAMAGE`): every part of it, hull blown off by the turrets included; parts you salvage in the bay are not counted as lost.
 
-Enemy Turrets, Player Damage and Damage per Round are in the mod's tab in Options; the rest is in **[Weapons - Enemy]**.
+Enemy Turrets, Fire on Player, Player Damage, Salvage Ambush, Part Damage % per Round and Hull Hits to Break are in the mod's tab in Options; the rest is in **[Weapons - Enemy]**.
 
 **A working ship.** The ship flies only with what it had when it spawned (`[Flight] RequireWorkingShip`, on by default):
 
@@ -171,8 +173,8 @@ The setup keys work in the bay or with the ship stopped wherever it is (not whil
 
 Fly the Space Tow Truck (its own name: Beulah) out to a derelict far beyond the village, cut it into pieces you can move, and tow them back into the bay through hostile space. Only the truck can be flown in this mode.
 
-- **FreePlay:** tick **Towing** on the ship selection screen (T / D-pad up).
-- **Career:** in **Open Shift**, once Lou's Space Tow Truck is fully repaired, tick **Towing** on the job board (T / X) before taking a new ship. That ship keeps its truck every shift until it is done; with the ship in progress selected, the box shows its own state, locked.
+- **FreePlay:** tick **Combat Recovery** on the ship selection screen (T / D-pad up).
+- **Career:** in **Open Shift**, once Lou's Space Tow Truck is fully repaired, tick **Combat Recovery** on the job board (T / X) before taking a new ship. That ship keeps its truck every shift until it is done; with the ship in progress selected, the box shows its own state, locked.
 
 The ship spawns at a random point on a sphere round the bay: past the farthest of the village, the enemy turrets' tracking range and a margin, plus up to 3.2 km more (about 12.5 to 16 km with the defaults; `[Towing] ShipDistanceKm` sets it instead). The truck waits 15 m above the Master Jack, and BiggerBays sizes the bay and sets the jacks for the ship as if it were already in it.
 
@@ -267,8 +269,8 @@ All five take effect as soon as the settings file is saved.
 - **InvertFlight**, **InvertAim** (Game): On, Off, or Game (as the game's Invert Y). Also in Options > Controls.
 
 **[Towing]** (the main ones; the rest are explained in the settings file)
-- **Towing** (false): the FreePlay Towing checkbox. **ToggleKey** (T), **ToggleControllerButton** (DPadUp) flip it on the ship selection screen.
-- **CareerTowing** (false): the job board's Towing checkbox (Open Shift, truck repaired). **CareerToggleControllerButton** (Action3, X) flips it; ToggleKey too.
+- **Towing** (false): the FreePlay Combat Recovery checkbox. **ToggleKey** (T), **ToggleControllerButton** (DPadUp) flip it on the ship selection screen.
+- **CareerTowing** (false): the job board's Combat Recovery checkbox (Open Shift, truck repaired). **CareerToggleControllerButton** (Action3, X) flips it; ToggleKey too.
 - **ShipDistanceKm** (0): how far out the ship spawns; 0 works it out (past the village and the turrets' reach, plus up to 3.2 km at random).
 - **KeepShipInBay** (false): the ship spawns in the bay instead, and the truck still waits above the Master Jack (for testing the truck).
 - **TruckAboveJackMeters** (15): how high above the Master Jack the truck waits.
@@ -285,11 +287,13 @@ All five take effect as soon as the settings file is saved.
 - **MagneticMineRepulsion** (Powered): "Magnetic Mine Repulsion" in the options page, where demo charges will not stay: aimed where neighbouring parts overlap the spot the charge shows red and is refused, and on curved or oddly shaped panels it comes loose and bounces off (as on the hand-built hulls of custom ships). **On**: as the game has it. **Off**: charges are never refused, and one the game cannot attach is held on its part and moves with it. **Powered**: as the game has it while the ship has main power (a power generator running, or on a ship without generators its reactor's electricity), off once it is lost. Parts the game makes uncuttable by charges stay uncuttable. Setup mode is not affected.
 
 **[Weapons - Enemy]** (the main ones; the rest are explained in the settings file)
-- **Turrets** (true), **PlayerDamage** (true), **PlayerDamagePerRound** (4), **DamagePerRound** (25): the enemy turrets, whether they fire at you in your suit and how much of your health a round takes, and the heat a round does to your ship.
+- **Turrets** (true), **FireOnPlayer** (false), **PlayerDamage** (true), **PlayerDamagePerRound** (4), **PartDamagePercent** (10), **HullHits** (10): the enemy turrets, whether they fire on you (your ship, and you in your suit with PlayerDamage), how much of your health a round takes, the share of a part's integrity a round takes, and how many rounds blow off a piece of hull.
+- **ArmDistanceKm** (5), **SalvageAmbush** (true), **AmbushStartTurrets** (1), **AmbushTurrets** (4), **AmbushEscalateSeconds** (120), **AmbushDistance** (900): towing: how close you come to the ship to tow before they fire on it, and the hunt (the ship unmarked until its distress beacon, turrets waiting round it, more joining over time).
+- **SignalHint** (true), **SignalErrorDegrees** (15): the faint signal shown during the hunt, and how far off it may point.
 - **StationTurrets** (4), **StationStandoff** (40), **StationSpacing** (25), **PolarisTurrets** (8), **ShipTurrets** (1), **MinShipSize** (40): how many where, and how a station's diamond sits.
 - **TrackingRange** (1800), **CloseRange** (800), **SuitCloseRange** (300), **ThreatSeconds** (10), **TorpedoDelay** (5): when they follow and when they fire.
 - **ScatterMin** (1), **ScatterMax** (10), **ScatterSpeed** (40), **ShipTrackingLag** (0.7), **TorpedoTrackingLag** (0), **TurnRate** (25): how poorly they aim.
-- **BurstSeconds** (4), **HoldSeconds** (3), **BurstAfterHit** (120), **SafeZone** (true), **SafeRadius** (250): bursts, how long they keep firing at your ship after hitting it, and the safe bubble round the bay.
+- **BurstSeconds** (4), **HoldSeconds** (8), **SafeZone** (true), **SafeRadius** (250): bursts, and the safe bubble round the bay.
 
 **[Sounds]**
 - **PlayerHit**, **PlayerGrunt**: the sounds when a round hits you in your suit.

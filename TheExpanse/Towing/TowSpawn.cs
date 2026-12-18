@@ -31,7 +31,25 @@ namespace TheExpanse
         // the towed ship's name (its ShipPreview's), for the HUD's marker
         internal static string ShipName { get; private set; } = "";
 
+        // its model (the game's archetype, as the pause screen's "HAZARD LEVEL 6 - MACKEREL - EXOLAB" shows it), for the
+        // HUD's damage list; the ship's name when it has none
+        internal static string ShipModel { get; private set; } = "";
+
         internal static void Reset() => Active = false;
+
+        static string ModelOf(ShipPreview preview)
+        {
+            string Localized(string? id)
+            {
+                if (string.IsNullOrWhiteSpace(id)) return "";
+                try { if (Main.Instance.LocalizationService.TryLocalize(id, out var s) && !string.IsNullOrWhiteSpace(s)) return s.Trim(); } catch { }
+                return id!.Trim();
+            }
+            string archetype = Localized(preview.Archetype), role = "", size = "", klass = "";
+            try { role = Localized(preview.Role); size = Localized(preview.Size); klass = preview.ShipClassAsset != null ? Localized(preview.ShipClassAsset.ClassName) : ""; } catch { }
+            Plugin.Log.LogInfo($"[Towing] '{preview.ShipName}': archetype '{archetype}', role '{role}', size '{size}', class '{klass}'.");
+            return archetype.Length > 0 ? archetype : preview.ShipName ?? "";
+        }
 
         internal static bool FreePlay
         {
@@ -94,6 +112,7 @@ namespace TheExpanse
                 // to its own place behind the Master Jack
                 Active = true;
                 ShipName = shipPreview.ShipName ?? "";
+                ShipModel = ModelOf(shipPreview);
                 TowTruck.PlannedNose(out _);        // its place, from the Master Jack where the game put it
                 Plugin.Log.LogInfo($"[Towing] '{ShipName}' comes from a save: left where it was saved; the truck comes with it.");
                 return;
@@ -115,6 +134,7 @@ namespace TheExpanse
                 PlannedBox = box;
                 Active = true;
                 ShipName = shipPreview.ShipName ?? "";
+                ShipModel = ModelOf(shipPreview);
                 if (Career) CareerTows.Add(ShipName);
                 Plugin.Log.LogInfo($"[Towing] '{ShipName}' stays in the bay (KeepShipInBay): its middle at {box.center}, {box.size.x:0} x {box.size.y:0} x {box.size.z:0} m; the truck comes with it.");
                 return;
@@ -132,6 +152,7 @@ namespace TheExpanse
             PlannedBox = box;
             Active = true;
             ShipName = shipPreview.ShipName ?? "";
+            ShipModel = ModelOf(shipPreview);
             if (Career) CareerTows.Add(ShipName);       // its truck comes back with it every shift
             Plugin.Log.LogInfo($"[Towing] '{shipPreview.ShipName}' spawns {distance / 1000f:0.0} km from the bay, toward {direction} ({why}): its middle at {box.center}, " +
                                $"{box.size.x:0} x {box.size.y:0} x {box.size.z:0} m.");

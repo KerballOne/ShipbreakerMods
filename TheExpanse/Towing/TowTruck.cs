@@ -233,6 +233,20 @@ namespace TheExpanse
             return sHaveTarget;
         }
 
+        // A part of the ship to tow within range of from, picked at random (for the enemy turrets' aim); null if none was
+        // found in a few picks.
+        internal static Transform? PartWithin(Vector3 from, float range)
+        {
+            if (!sHaveTarget || sTargetParts.Count == 0) return null;
+            float r2 = range * range;
+            for (int i = 0; i < 12; i++)
+            {
+                var t = sTargetParts[Random.Range(0, sTargetParts.Count)];
+                if (t != null && (t.position - from).sqrMagnitude <= r2) return t;
+            }
+            return null;
+        }
+
         // The ship in its loose sections: its parts grouped by the body that carries them (a piece cut free is a body of
         // its own), each section its box and mass. The heaviest is the ship itself, by its name; every other section of
         // at least [Towing] SectionMinTonnes is marked too, its name with " (n)" (numbered as first seen, kept).
