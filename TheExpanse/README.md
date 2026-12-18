@@ -169,9 +169,9 @@ The setup keys work in the bay or with the ship stopped wherever it is (not whil
 
 **Space.** The work area's limits are lifted for the flight, the planet, Moon and Sun stay put in the sky however far you go, and the game's space dust is off (see **[Space]**). The bay's light jacks are let go when the ship first moves, so the hull pushes them aside; the Master Jack (the Hab) stays put and stops the ship like a wall.
 
-## Towing
+## Combat Recovery (towing)
 
-Fly the Space Tow Truck (its own name: Beulah) out to a derelict far beyond the village, cut it into pieces you can move, and tow them back into the bay through hostile space. Only the truck can be flown in this mode.
+A derelict is adrift far beyond the village, and someone else wants it. Fly the Space Tow Truck (its own name: Beulah) out, hunt it down by its faint signal (see **The hunt** under Enemy turrets), cut it into pieces you can move, and tow them back into the bay before the turrets shoot it to scrap. Only the truck can be flown in this mode.
 
 - **FreePlay:** tick **Combat Recovery** on the ship selection screen (T / D-pad up).
 - **Career:** in **Open Shift**, once Lou's Space Tow Truck is fully repaired, tick **Combat Recovery** on the job board (T / X) before taking a new ship. That ship keeps its truck every shift until it is done; with the ship in progress selected, the box shows its own state, locked.
