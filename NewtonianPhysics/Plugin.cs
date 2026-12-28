@@ -30,10 +30,17 @@ namespace NewtonianPhysics
         internal static ConfigEntry<float> ConfigBrakeBreak = null!;
         internal static ConfigEntry<float> ConfigSawCutterRecoil = null!;
         internal static ConfigEntry<float> ConfigScalpelCutterRecoil = null!;
+        internal static ConfigEntry<float> ConfigCutterRecoilDistance = null!;
+        internal static ConfigEntry<float> ConfigCutterSpin = null!;
         internal static ConfigEntry<float> ConfigGrappleThrowRecoilMultiplier = null!;
         internal static ConfigEntry<float> ConfigGrappleReflectionRecoil = null!;
         internal static ConfigEntry<float> ConfigGrappleReflectionDistance = null!;
         internal static ConfigEntry<float> ConfigAssumedPlayerMassKg = null!;
+
+        internal static ConfigEntry<bool> ConfigGentleSeparation = null!;
+        internal static ConfigEntry<float> ConfigSeparationHeavySpeed = null!;
+        internal static ConfigEntry<float> ConfigSeparationHeavyMass = null!;
+        internal static ConfigEntry<float> ConfigSeparationLightMass = null!;
 
         internal static ConfigEntry<KeyboardShortcut> ConfigFireGateBeamKey = null!;
         internal static ConfigEntry<InputControlType> ConfigFireGateBeamBtn = null!;
@@ -79,8 +86,14 @@ namespace NewtonianPhysics
             ConfigSawCutterRecoil = Config.Bind("Recoil", "SawCutterRecoil", 0.25f,
                 "How hard the saw Cutter kicks you back when you fire it. 0 turns it off.");
 
-            ConfigScalpelCutterRecoil = Config.Bind("Recoil", "ScalpelCutterRecoil", 2f,
-                "How hard the Scalpel/single-laser pushes you back while it's firing. 0 turns it off.");
+            ConfigScalpelCutterRecoil = Config.Bind("Recoil", "ScalpelCutterRecoil", 0.3f,
+                "How hard the Scalpel/single-laser pushes you back while it's firing (acceleration, in m/s per second). 0 turns it off.");
+
+            ConfigCutterRecoilDistance = Config.Bind("Recoil", "CutterRecoilDistance", 5f,
+                "The saw and the Scalpel only push you straight back when the surface you're aiming at is close, as if the vaporized metal is what pushes you: full strength up to 1 m away, fading to nothing at this many meters. Set to 0 to always get the full push, whatever you aim at.");
+
+            ConfigCutterSpin = Config.Bind("Recoil", "CutterSpin", 3f,
+                "The cutter is fired from your right hand, so it also turns you slowly to the right, at any distance: up to this many degrees per second. The Scalpel builds up to it over a second, a saw shot gets there at once. With PlayerRotationDrag off the turn continues until you stop it. 0 turns it off.");
 
             ConfigGrappleThrowRecoilMultiplier = Config.Bind("Recoil", "GrappleThrowRecoilMultiplier", 1f,
                 "How hard you get pushed back when trying to throw a grappled object that's too heavy to move. 1 is normal, 0 turns it off.");
@@ -93,6 +106,18 @@ namespace NewtonianPhysics
 
             ConfigAssumedPlayerMassKg = Config.Bind("Recoil", "AssumedPlayerMassKg", 175f,
                 "Your assumed weight (in kg), used to figure out how much of a push's force you feel versus the object.");
+
+            ConfigGentleSeparation = Config.Bind("Separation", "GentleSeparation", true,
+                "Stops heavy parts being thrown when they're cut or yanked free. Neighboring parts can overlap, and stock pushes overlapping parts apart at up to 10 m/s the moment they separate. This limits that push by mass. The grapple, tethers, explosions and decompression aren't changed. If TheExpanse is installed, its own GentleSeparation takes over on custom ships.");
+
+            ConfigSeparationHeavySpeed = Config.Bind("Separation", "SeparationHeavySpeed", 0.3f,
+                "The fastest (in m/s) that heavy parts are pushed apart. Lower is gentler.");
+
+            ConfigSeparationHeavyMass = Config.Bind("Separation", "SeparationHeavyMass", 5000f,
+                "Parts of this mass (in kg) or more count as heavy.");
+
+            ConfigSeparationLightMass = Config.Bind("Separation", "SeparationLightMass", 100f,
+                "Parts of this mass (in kg) or less keep stock's push speed, so small pieces still pop free. Parts between this and SeparationHeavyMass slide smoothly from one speed to the other.");
 
             if (!ConfigEnabled.Value)
             {
@@ -111,6 +136,7 @@ namespace NewtonianPhysics
                 try { harmony.CreateClassProcessor(type).Patch(); }
                 catch (Exception ex) { Log.LogError($"Patch {type.Name} failed; that feature is disabled: {ex.GetBaseException().Message}"); }
             }
+            PartSeparation.Install();
             SetUpConfigFileWatcher();
             Log.LogInfo("NewtonianPhysics loaded.");
         }
@@ -210,6 +236,9 @@ namespace NewtonianPhysics
             }
 
             GateFXDebugTrigger.Tick();
+
+            if (GameSession.CurrentGameState == GameSession.GameState.Gameplay)
+                PartSeparation.Tick();
         }
 
         private void FixedUpdate()

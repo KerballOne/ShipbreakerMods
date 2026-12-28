@@ -75,11 +75,22 @@ namespace NewtonianPhysics
                 if (!Plugin.ConfigRecoilEnabled.Value)
                     return;
 
+                if (data.BuffableCutLines.Count > 0)
+                    CutterSpin.SawFired();
+
                 float recoil = Plugin.ConfigSawCutterRecoil.Value;
                 if (recoil <= 0f || data.BuffableCutLines.Count == 0)
                 {
                     if (Plugin.ConfigDebugPrint.Value)
                         Plugin.Log.LogInfo($"NewtonianPhysics: StartCutting recoil skipped - recoil={recoil}, cutLines={data.BuffableCutLines.Count}");
+                    return;
+                }
+
+                float vaporShare = CutterVaporShare();
+                if (vaporShare <= 0f)
+                {
+                    if (Plugin.ConfigDebugPrint.Value)
+                        Plugin.Log.LogInfo("NewtonianPhysics: StartCutting recoil skipped - no surface close enough.");
                     return;
                 }
 
@@ -101,7 +112,7 @@ namespace NewtonianPhysics
                 // tick): a value integrated over one tick produces a velocity delta too small to feel as
                 // a "kick." VelocityChange applies the full value as an instant velocity change
                 // regardless of physics step size, which is what a felt recoil actually needs.
-                float totalRecoil = recoil * data.BuffableCutLines.Count;
+                float totalRecoil = recoil * data.BuffableCutLines.Count * vaporShare;
 
                 if (Plugin.ConfigDebugPrint.Value)
                     Plugin.Log.LogInfo($"NewtonianPhysics: StartCutting recoil - totalRecoil={totalRecoil}, applied={-playerRigidbody.transform.forward * totalRecoil}");
@@ -115,9 +126,8 @@ namespace NewtonianPhysics
         // ScalpelController.HandleCuttingState runs every Update() (not FixedUpdate) for as long as
         // CutterFire is held - it early-returns to CuttingState.Ready the instant the trigger is
         // released, so simply being called at all each frame already means the trigger is actively
-        // held, regardless of whether the beam happens to be on a valid/cuttable target. Recoil fires
-        // from firing the beam itself, not from successfully vaporizing something - same principle as
-        // the saw Cutter recoiling on press regardless of whether the cut actually lands. Unlike the
+        // held, regardless of whether the beam happens to be on a valid/cuttable target. Whether there is
+        // a surface close enough to push back is checked separately (CutterVaporShare). Unlike the
         // saw Cutter's discrete per-pull cuts, the Scalpel is meant to be held down continuously, so a
         // one-shot kick isn't the right shape here; vanilla has no recoil mechanism at all for this mode.
         // Since AddForce needs to be applied every FixedUpdate to integrate correctly with physics (and
@@ -135,6 +145,7 @@ namespace NewtonianPhysics
             {
                 sScalpelActivelyCutting = true;
                 sScalpelActivelyCuttingUpdateTime = Time.time;
+                CutterSpin.ScalpelFiring();
             }
         }
 
@@ -162,6 +173,30 @@ namespace NewtonianPhysics
             return sPlayerRigidbody;
         }
 
+        // The cutter's push stands for the metal vapor coming back off the surface, so it needs a surface
+        // close by: any solid one along the view, cuttable or not. Returns how much of the push arrives: all of it
+        // up to 1 m, then fading evenly to none at the set distance (real vapor falls off with the square of the
+        // distance, which would throw the player back up close). A distance of 0 always gives the full push.
+        private const float CutterFullPushDistance = 1f;
+
+        private static float CutterVaporShare()
+        {
+            float maxDistance = Plugin.ConfigCutterRecoilDistance.Value;
+            if (maxDistance <= 0f)
+                return 1f;
+
+            Transform camera = LynxCameraController.MainCameraTransform;
+            if (camera == null)
+                return 0f;
+
+            LayerMask mask = Main.Instance.MainSettings.RaycastSettings.BaseLayerMask;
+            if (!Physics.Raycast(camera.position, camera.forward, out RaycastHit hit, maxDistance, mask, QueryTriggerInteraction.Ignore))
+                return 0f;
+            if (hit.distance <= CutterFullPushDistance)
+                return 1f;
+            return Mathf.Clamp01((maxDistance - hit.distance) / (maxDistance - CutterFullPushDistance));
+        }
+
         // Called every FixedUpdate from Plugin - applies the constant Scalpel recoil for as long as the
         // flag set above is still fresh (set within the last Update tick; if HandleCuttingState stops
         // running - trigger released, target lost, tool unequipped - the flag goes stale within one frame
@@ -178,6 +213,10 @@ namespace NewtonianPhysics
             }
 
             float acceleration = Plugin.ConfigScalpelCutterRecoil.Value;
+            if (acceleration <= 0f)
+                return;
+
+            acceleration *= CutterVaporShare();
             if (acceleration <= 0f)
                 return;
 

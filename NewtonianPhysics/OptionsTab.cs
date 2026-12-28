@@ -57,11 +57,17 @@ namespace NewtonianPhysics
             new Setting("RECOIL", "Recoil", Plugin.ConfigRecoilEnabled),
             new Setting("RECOIL", "Brake Break (seconds)", Plugin.ConfigBrakeBreak, true, 0f, 5f, 0.1f, 1),
             new Setting("RECOIL", "Saw Cutter Recoil", Plugin.ConfigSawCutterRecoil, true, 0f, 2f, 0.05f, 2),
-            new Setting("RECOIL", "Scalpel Cutter Recoil", Plugin.ConfigScalpelCutterRecoil, true, 0f, 10f, 0.5f, 1),
+            new Setting("RECOIL", "Scalpel Cutter Recoil", Plugin.ConfigScalpelCutterRecoil, true, 0f, 10f, 0.1f, 1),
+            new Setting("RECOIL", "Cutter Recoil Distance (meters, 0 = always)", Plugin.ConfigCutterRecoilDistance, true, 0f, 50f, 1f),
+            new Setting("RECOIL", "Cutter Spin (degrees/s)", Plugin.ConfigCutterSpin, true, 0f, 30f, 0.5f, 1),
             new Setting("RECOIL", "Grapple Throw Recoil Multiplier", Plugin.ConfigGrappleThrowRecoilMultiplier, true, 0f, 5f, 0.1f, 1),
             new Setting("RECOIL", "Grapple Reflection Recoil", Plugin.ConfigGrappleReflectionRecoil, true, 0f, 2f, 0.05f, 2),
             new Setting("RECOIL", "Grapple Reflection Distance (meters)", Plugin.ConfigGrappleReflectionDistance, true, 0f, 50f, 1f),
             new Setting("RECOIL", "Assumed Player Mass (kg)", Plugin.ConfigAssumedPlayerMassKg, true, 50f, 500f, 5f),
+            new Setting("SEPARATION", "Gentle Separation", Plugin.ConfigGentleSeparation),
+            new Setting("SEPARATION", "Heavy Part Speed (m/s)", Plugin.ConfigSeparationHeavySpeed, true, 0.1f, 10f, 0.1f, 1),
+            new Setting("SEPARATION", "Heavy Part Mass (kg)", Plugin.ConfigSeparationHeavyMass, true, 500f, 50000f, 500f),
+            new Setting("SEPARATION", "Light Part Mass (kg)", Plugin.ConfigSeparationLightMass, true, 10f, 1000f, 10f),
         };
 
         private static readonly AccessTools.FieldRef<UnifiedOptionsScreen, OptionsScreenController[]> sScreens =

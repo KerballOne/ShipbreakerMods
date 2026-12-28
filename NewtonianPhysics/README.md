@@ -28,10 +28,22 @@ On by default. Adds real kickback to tools that had none, so firing them has a c
 
 - The saw Cutter kicks you back the instant you fire, instead of waiting for the cut to finish.
 - The Scalpel/single-laser gives a steady push for as long as the beam is firing.
+- Both only push you back when the surface you're aiming at is close, as if the vaporized metal is what hits you: full strength up to 1 m away, fading to nothing at 5 m. **CutterRecoilDistance** changes where it ends; 0 gives the full push whatever you aim at.
+- Both are fired from your right hand, so they also turn you slowly to the right, at any distance (**CutterSpin**, up to 3 degrees per second by default).
 - Pushing or throwing anything with the Grapple Gun kicks you back based on how close and how heavy it is - a light object barely reacts, a massive or immovable one kicks like pushing off a wall. Only within a limited range; anything farther away gives no kickback.
 - If you've grappled something too heavy to actually throw, the normal kickback you get from trying can also be scaled up or down.
 - **BrakeBreak** (1 second by default) briefly disables your air brake after any recoil hit, so the kick actually moves you instead of being cancelled out the instant it happens. This has no extra effect if NoBrakes is already on.
 - **AssumedPlayerMassKg** (175 by default) - your assumed weight, used to figure out how much of a push's force you feel versus the object you're pushing.
+
+## Gentle separation
+
+On by default. Neighboring parts of a ship can overlap slightly. Stock pushes overlapping parts apart at up to 10 m/s the moment one is cut or yanked free, which can throw a part weighing several tonnes. **GentleSeparation** limits that push by mass:
+
+- Parts of 5 tonnes or more ease apart at 0.3 m/s (**SeparationHeavyMass**, **SeparationHeavySpeed**).
+- Parts up to 100 kg keep stock's speed, so small pieces still pop free (**SeparationLightMass**).
+- Parts in between slide smoothly from one to the other.
+
+The grapple, tethers, explosions and decompression move parts as before. It works alongside [TheExpanse](https://www.nexusmods.com/hardspaceshipbreaker/mods/42), which has the same feature for custom ships: while TheExpanse's is running, this one steps aside.
 
 ## Fire the rail gate
 

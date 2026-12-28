@@ -19,7 +19,7 @@ namespace NewtonianPhysics
         // condition vanilla itself already checks before applying free-float angularDrag), or
         // MagBoots being locked to a surface (a separate, optional mod - reflected into by GUID
         // so this compiles and runs fine whether or not MagBoots is installed at all).
-        private static bool IsRotationAnchored(OrientationController controller)
+        internal static bool IsRotationAnchored(OrientationController controller)
         {
             var grabController = Traverse.Create(controller).Field("mGrabController").GetValue<GrabController>();
             if (grabController != null)
